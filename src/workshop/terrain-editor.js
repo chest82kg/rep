@@ -13,6 +13,8 @@
 // Форма может быть произвольной, в том числе несвязной.
 // Это геометрия документа, а не правило допустимости местности.
 
+import { previewTerrainPlacement } from './terrain-placement-preview.mjs';
+
 const SIZE = 14;
 const LETTERS = 'ABCDEFGHIJKLMN';
 const HISTORY_LIMIT = 40;
@@ -204,25 +206,45 @@ export function initWorkshopTerrainEditor({
       <button type="button"
               class="builder-action-btn"
               data-tool="brush">
-        Кисть
+        <svg class="ws-terrain-tool-icon" viewBox="0 0 24 24"
+             aria-hidden="true" focusable="false"
+             fill="none" stroke="currentColor"
+             stroke-width="1.7" stroke-linecap="round"
+             stroke-linejoin="round"><path d="M14 5l5 5M13 6l5 5-7.5 7.5-5-5L13 6z"/><path d="M5.5 13.5c-1.5 0-2.5 1-2.5 2.5 0 1-.5 2-1 2.5 1 .5 2 .5 3 .5 2 0 3-1 3-3"/></svg>
+        <span>Кисть</span>
       </button>
 
       <button type="button"
               class="builder-action-btn"
               data-tool="erase">
-        Ластик
+        <svg class="ws-terrain-tool-icon" viewBox="0 0 24 24"
+             aria-hidden="true" focusable="false"
+             fill="none" stroke="currentColor"
+             stroke-width="1.7" stroke-linecap="round"
+             stroke-linejoin="round"><path d="M3 15l8.5-8.5a2 2 0 0 1 2.8 0l4.2 4.2a2 2 0 0 1 0 2.8L13 19H7L3 15z"/><path d="M8 10l7 7M7 19h12"/></svg>
+        <span>Ластик</span>
       </button>
 
       <button type="button"
               class="builder-action-btn"
               data-tool="fill">
-        Заливка
+        <svg class="ws-terrain-tool-icon" viewBox="0 0 24 24"
+             aria-hidden="true" focusable="false"
+             fill="none" stroke="currentColor"
+             stroke-width="1.7" stroke-linecap="round"
+             stroke-linejoin="round"><path d="M5 10l5-5 7 7-5 5a2 2 0 0 1-2.8 0L5 12.8a2 2 0 0 1 0-2.8z"/><path d="M8 3l3 3M5 11h11M19 15c0 1-1.5 2-1.5 3a1.5 1.5 0 0 0 3 0c0-1-1.5-2-1.5-3z"/></svg>
+        <span>Заливка</span>
       </button>
 
       <button type="button"
               class="builder-action-btn"
               data-tool="shape">
-        Форма
+        <svg class="ws-terrain-tool-icon" viewBox="0 0 24 24"
+             aria-hidden="true" focusable="false"
+             fill="none" stroke="currentColor"
+             stroke-width="1.7" stroke-linecap="round"
+             stroke-linejoin="round"><path d="M4 4h6v6H4zM10 10h6v6h-6zM4 10h6v6H4z"/><path d="M16 10h4v6h-4M4 16h6v4H4z"/></svg>
+        <span>Форма</span>
       </button>
 
       <button type="button"
@@ -269,6 +291,7 @@ export function initWorkshopTerrainEditor({
     </div>
 
     <p class="ws-muted" data-selection></p>
+    <p class="ws-muted" data-placement-preview role="status"></p>
 
     <div class="ws-actions">
       <button type="button"
@@ -331,6 +354,10 @@ export function initWorkshopTerrainEditor({
     <p class="ws-muted" data-summary></p>
 
     <p class="ws-muted">
+      На выбранном слое «Местность», когда фокус на клетке:
+      ⌘Z / Ctrl+Z отменяет изменение местности,
+      ⌘Shift+Z / Ctrl+Shift+Z повторяет его.
+      Другие слои эти сочетания не изменяют.
       «Форма»: отмечайте пустые клетки и создайте из них один тайл.
       «Выбор тайла»: нажмите любую его клетку.
       Для переноса или копирования нажмите соответствующую кнопку,
@@ -352,7 +379,74 @@ export function initWorkshopTerrainEditor({
   const typeSelect = controls.querySelector('[data-type]');
   const heightInput = controls.querySelector('[data-height]');
   const selectionText = controls.querySelector('[data-selection]');
+  const previewText = controls.querySelector('[data-placement-preview]');
   const summary = controls.querySelector('[data-summary]');
+
+  function clearPlacementPreview() {
+    board.querySelectorAll('.ws-placement-valid, .ws-placement-invalid')
+      .forEach(cell => {
+        cell.classList.remove('ws-placement-valid', 'ws-placement-invalid');
+      });
+
+    previewText.textContent = '';
+  }
+
+  function showPlacementPreview(cell) {
+    clearPlacementPreview();
+
+    const maps = board.closest('#ws-maps');
+
+    if (
+      !placement ||
+      !getMap() ||
+      !maps ||
+      maps.hidden ||
+      maps.dataset.workspaceTool !== 'terrain' ||
+      !cell ||
+      !board.contains(cell)
+    ) {
+      return;
+    }
+
+    const x = Number(cell.dataset.x);
+    const y = Number(cell.dataset.y);
+    const result = previewTerrainPlacement(
+      terrain(), selectedId, placement, x, y
+    );
+
+    const keys = new Set(
+      result.cells
+        .filter(point =>
+          point.x >= 0 && point.x < SIZE &&
+          point.y >= 0 && point.y < SIZE
+        )
+        .map(point => cellKey(point.x, point.y))
+    );
+
+    board.querySelectorAll('button[data-cell-key]').forEach(button => {
+      if (keys.has(button.dataset.cellKey)) {
+        button.classList.add(
+          result.valid ? 'ws-placement-valid' : 'ws-placement-invalid'
+        );
+      }
+    });
+
+    const explanations = {
+      overlap: 'Форма пересекает другую местность.',
+      bounds: 'Часть формы выходит за поле.',
+      'tile-limit': 'Достигнут технический предел числа тайлов.',
+      context: 'Предпросмотр недоступен.'
+    };
+
+    const coordinate = Number.isInteger(x) && Number.isInteger(y)
+      ? `${LETTERS[x] || '?'}${y + 1}`
+      : '?';
+
+    previewText.textContent = result.valid
+      ? `${coordinate}: место выглядит свободным. ` +
+        'Нажмите клетку, чтобы применить.'
+      : `${coordinate}: ${explanations[result.reason] || 'Место недоступно.'}`;
+  }
 
   const commandButton = command =>
     controls.querySelector(`[data-command="${command}"]`);
@@ -370,6 +464,7 @@ export function initWorkshopTerrainEditor({
   }
 
   function resetHistory() {
+    clearPlacementPreview();
     activeMapId = getMap()?.id || null;
     expectedTerrain = terrainRaw();
 
@@ -466,6 +561,7 @@ export function initWorkshopTerrainEditor({
   }
 
   function renderBoard() {
+    clearPlacementPreview();
     const occupied = occupiedCells(terrain());
     const focused = document.activeElement;
 
@@ -986,6 +1082,7 @@ export function initWorkshopTerrainEditor({
     }
 
     if (command === 'move' || command === 'copy') {
+      clearPlacementPreview();
       placement = command;
 
       updateControls();
@@ -1054,6 +1151,119 @@ export function initWorkshopTerrainEditor({
 
     try {
       handleCommand(button.dataset.command);
+    } catch (error) {
+      message(error.message, true);
+    }
+  });
+
+  function previewCellFrom(target) {
+    if (!(target instanceof Element)) return null;
+
+    const cell = target.closest('button[data-cell-key]');
+    return cell && board.contains(cell) ? cell : null;
+  }
+
+  board.addEventListener('pointerover', event => {
+    if (event.pointerType === 'touch') return;
+
+    const cell = previewCellFrom(event.target);
+
+    if (cell) {
+      showPlacementPreview(cell);
+    } else {
+      const focusedCell = previewCellFrom(document.activeElement);
+
+      if (focusedCell) {
+        showPlacementPreview(focusedCell);
+      } else {
+        clearPlacementPreview();
+      }
+    }
+  });
+
+  board.addEventListener('pointerout', event => {
+    if (event.pointerType === 'touch') return;
+
+    const previousCell = previewCellFrom(event.target);
+    const nextCell = previewCellFrom(event.relatedTarget);
+
+    // Переход внутри клетки или непосредственно на другую клетку
+    // не очищаем: pointerover обработает новую клетку.
+    if (!previousCell || nextCell) return;
+
+    // Выход за пределы поля обрабатывает pointerleave.
+    if (!(event.relatedTarget instanceof Node) ||
+        !board.contains(event.relatedTarget)) return;
+
+    const focusedCell = previewCellFrom(document.activeElement);
+
+    if (focusedCell) {
+      showPlacementPreview(focusedCell);
+    } else {
+      clearPlacementPreview();
+    }
+  });
+
+  board.addEventListener('pointerleave', event => {
+    if (event.pointerType === 'touch') return;
+
+    const focusedCell = previewCellFrom(document.activeElement);
+
+    if (focusedCell) {
+      showPlacementPreview(focusedCell);
+    } else {
+      clearPlacementPreview();
+    }
+  });
+
+  board.addEventListener('focusin', event => {
+    const cell = previewCellFrom(event.target);
+    if (cell) showPlacementPreview(cell);
+  });
+
+  board.addEventListener('focusout', event => {
+    if (!board.contains(event.relatedTarget)) {
+      clearPlacementPreview();
+    }
+  });
+
+  board.closest('#ws-maps')?.addEventListener('ws:layer-change', () => {
+    clearPlacementPreview();
+  });
+
+  window.addEventListener('hashchange', clearPlacementPreview);
+
+  board.addEventListener('keydown', event => {
+    if (
+      event.defaultPrevented ||
+      event.isComposing ||
+      event.repeat ||
+      event.altKey ||
+      !(event.metaKey || event.ctrlKey) ||
+      (event.metaKey && event.ctrlKey) ||
+      event.code !== 'KeyZ' ||
+      !(event.target instanceof Element)
+    ) {
+      return;
+    }
+
+    const cell = event.target.closest('button[data-cell-key]');
+    const maps = board.closest('#ws-maps');
+
+    if (
+      !cell ||
+      !board.contains(cell) ||
+      !maps ||
+      maps.hidden ||
+      maps.dataset.workspaceTool !== 'terrain'
+    ) {
+      return;
+    }
+
+    event.preventDefault();
+
+    try {
+      handleCommand(event.shiftKey ? 'redo' : 'undo');
     } catch (error) {
       message(error.message, true);
     }

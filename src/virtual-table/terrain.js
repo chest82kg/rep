@@ -912,7 +912,8 @@ export function renderTerrainEditor() {
       heading.className = 'vt-muted';
 
       heading.textContent =
-        `Слои клетки, сверху вниз. Итоговая высота: ${surface.height}.`;
+        `Клетка ${'ABCDEFGHIJKLMN'[selectedPoint.x]}${selectedPoint.y + 1}` +
+        ` · слои сверху вниз · итоговая высота: ${surface.height}.`;
 
       stackPanel.append(heading);
 

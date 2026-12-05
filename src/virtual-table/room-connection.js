@@ -86,7 +86,7 @@ export function initTableRoomConnection() {
 
   const dashboard = document.createElement('a');
   dashboard.className = 'builder-action-btn';
-  dashboard.textContent = 'Открыть комнату в дашборде';
+  dashboard.textContent = 'Открыть комнату в игровом центре';
 
   const dashboardURL = new URL('play.html', window.location.href);
   dashboardURL.searchParams.set('room', roomCode);
@@ -213,7 +213,7 @@ export function initTableRoomConnection() {
 
             show(
               `Вы не участник комнаты ${roomCode}. ` +
-              'Присоединитесь через дашборд армии.',
+              'Присоединитесь через игровой центр.',
               'error'
             );
 

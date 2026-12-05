@@ -265,6 +265,14 @@
   margin-bottom: 16px;
 }
 
+/* Иконки инструментов местности. */
+.ws-terrain-tools .ws-terrain-tool-icon {
+  width: 18px;
+  height: 18px;
+  vertical-align: middle;
+  margin-right: 4px;
+}
+
 .ws-terrain-controls .ws-actions {
   margin-top: 16px;
 }
@@ -715,4 +723,19 @@
   background: var(--bg);
   border: 1px solid var(--border);
   border-radius: 8px;
+}
+
+/* Предпросмотр размещения тайла мастерской. */
+#ws-board .ws-cell.ws-placement-valid {
+  background-image: linear-gradient(
+    rgba(75, 220, 150, 0.48),
+    rgba(75, 220, 150, 0.48)
+  );
+}
+
+#ws-board .ws-cell.ws-placement-invalid {
+  background-image: linear-gradient(
+    rgba(240, 85, 85, 0.55),
+    rgba(240, 85, 85, 0.55)
+  );
 }

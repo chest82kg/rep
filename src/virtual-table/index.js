@@ -883,8 +883,9 @@ function commit(change, successText) {
         if (brokenSupport) {
       throw new Error(
         `Изменение нарушает опору модели ${unitNumber(brokenSupport)}. ` +
-        'Для переноса используйте инструмент ландшафта: ' +
-        'тайл переместится вместе с привязанными моделями. ' +
+        'Для совместного переноса используйте инструмент ландшафта: ' +
+        'нужен верхний тайл в многослойном формате и назначенная опора. ' +
+        'Перенос также может быть заблокирован моделями или границами поля. ' +
         'Перед удалением, поворотом тайла или заменой карты ' +
         'сначала переместите модель либо верните её в резерв.'
       );
@@ -1755,9 +1756,11 @@ function renderSelectedModelPanel() {
       Object.hasOwn(unit.position, 'supportTileId') &&
       unit.position.supportTileId === (top?.id ?? null);
 
-    support.textContent = top
-      ? 'Поставить на верхний тайл'
-      : 'Назначить опору: без тайла';
+    support.textContent = alreadyAssigned
+      ? 'Опора уже назначена'
+      : top
+        ? 'Поставить на верхний тайл'
+        : 'Назначить опору: без тайла';
 
     support.disabled = alreadyAssigned;
 

@@ -50,7 +50,7 @@ export function openStakesModal() {
   if (!modal || !body) return;
 
   if (!gameState) {
-    body.innerHTML = '<p style="color:var(--text-muted);">Сначала войдите на поле боя.</p>';
+    body.innerHTML = '<p style="color:var(--text-muted);">Сначала войдите в игровой центр.</p>';
     modal.classList.remove('hidden');
     return;
   }

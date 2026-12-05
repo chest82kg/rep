@@ -86,9 +86,25 @@ export default defineConfig(({ command, isPreview }) => ({
   server: {
     host: '127.0.0.1',
     port: 5500,
-    strictPort: true
-  },
+    strictPort: true,
 
+    // Прокси включается только специальной командой
+    // VITE_ROSTER_TEST=1. Обычный запуск не меняется.
+    proxy: process.env.VITE_ROSTER_TEST === '1'
+      ? {
+          '/api/rosters': {
+            target: 'http://127.0.0.1:3002',
+            changeOrigin: false
+          },
+
+          '/api/roster-test': {
+            target: 'http://127.0.0.1:3002',
+            changeOrigin: false
+          }
+        }
+      : undefined
+  },
+  
   preview: {
     host: '127.0.0.1',
     port: 5501,

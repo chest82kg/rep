@@ -1,0 +1,1460 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ======================================================================
+    // Пользовательские данные
+    // ======================================================================
+
+    match /users/{userId}/{document=**} {
+      allow read, write: if request.auth != null
+        && request.auth.uid == userId;
+    }
+
+    // ======================================================================
+    // Подтверждения регистрации
+    // ======================================================================
+
+    match /registrationConfirmations/{userId} {
+      allow get: if request.auth != null
+        && request.auth.uid == userId;
+
+      allow list: if false;
+
+      allow create: if request.auth != null
+        && request.auth.uid == userId
+        && request.resource.data.keys().hasAll([
+          'userId',
+          'termsAccepted',
+          'consentAccepted',
+          'termsVersion',
+          'consentVersion',
+          'privacyVersion',
+          'recordedAt',
+          'source'
+        ])
+        && request.resource.data.keys().hasOnly([
+          'userId',
+          'termsAccepted',
+          'consentAccepted',
+          'termsVersion',
+          'consentVersion',
+          'privacyVersion',
+          'recordedAt',
+          'source'
+        ])
+        && request.resource.data.userId == userId
+        && request.resource.data.termsAccepted == true
+        && request.resource.data.consentAccepted == true
+        && request.resource.data.termsVersion == 'mt-terms-v1'
+        && request.resource.data.consentVersion == 'mt-consent-v1'
+        && request.resource.data.privacyVersion == 'mt-privacy-v1'
+        && request.resource.data.recordedAt == request.time
+        && request.resource.data.source == 'account-registration';
+
+      allow update, delete: if false;
+    }
+
+    // ======================================================================
+    // Комнаты
+    // Все подколлекции онлайн-стола находятся внутри этого match.
+    // ======================================================================
+
+    match /rooms/{roomId} {
+
+      function signedIn() {
+        return request.auth != null;
+      }
+
+      function isHost() {
+        return signedIn()
+          && request.auth.uid == resource.data.hostId;
+      }
+
+      function isGuest() {
+        return signedIn()
+          && request.auth.uid == resource.data.guestId;
+      }
+
+      function hostUnchanged() {
+        return request.resource.data.hostId == resource.data.hostId
+          && request.resource.data.hostEmail == resource.data.hostEmail;
+      }
+
+      function guestUnchanged() {
+        return request.resource.data.guestId == resource.data.guestId
+          && request.resource.data.guestEmail == resource.data.guestEmail;
+      }
+
+      function tableLocked() {
+        return resource.data.get('tableLocked', false) == true;
+      }
+
+function validCreation() {
+  return signedIn()
+    && request.resource.data.keys().hasAll([
+      'code',
+      'hostId',
+      'hostEmail',
+      'hostRoster',
+      'guestId',
+      'guestEmail',
+      'guestRoster',
+      'status',
+      'createdAt',
+      'updatedAt',
+      'expireAt'
+    ])
+    && request.resource.data.keys().hasOnly([
+      'code',
+      'instanceId',
+      'hostId',
+      'hostEmail',
+      'hostRoster',
+      'guestId',
+      'guestEmail',
+      'guestRoster',
+      'status',
+      'createdAt',
+      'updatedAt',
+      'expireAt'
+    ])
+    && (
+      !request.resource.data.keys().hasAny(['instanceId'])
+      || (
+        request.resource.data.instanceId is string
+        && request.resource.data.instanceId.matches('^[A-Za-z0-9]{20}$')
+      )
+    )
+    && request.resource.data.code == roomId
+    && request.resource.data.hostId == request.auth.uid
+    && request.resource.data.hostEmail == request.auth.token.email
+    && request.resource.data.hostRoster == null
+    && request.resource.data.guestId == null
+    && request.resource.data.guestEmail == null
+    && request.resource.data.guestRoster == null
+    && request.resource.data.status == 'waiting'
+    && request.resource.data.expireAt is timestamp
+    && request.resource.data.expireAt > request.time;
+}
+
+      function validJoin() {
+        return signedIn()
+          && !tableLocked()
+          && resource.data.guestId == null
+          && request.auth.uid != resource.data.hostId
+          && hostUnchanged()
+          && request.resource.data.guestId == request.auth.uid
+          && request.resource.data.guestEmail == request.auth.token.email
+          && request.resource.data.status == 'ready'
+          && request.resource.data.expireAt is timestamp
+          && request.resource.data.expireAt > request.time
+          && request.resource.data.diff(resource.data)
+            .affectedKeys().hasOnly([
+              'guestId',
+              'guestEmail',
+              'status',
+              'updatedAt',
+              'expireAt'
+            ]);
+      }
+
+      function validGuestLeave() {
+        return isGuest()
+          && !tableLocked()
+          && hostUnchanged()
+          && request.resource.data.guestId == null
+          && request.resource.data.guestEmail == null
+          && request.resource.data.guestRoster == null
+          && request.resource.data.status == 'waiting'
+          && request.resource.data.diff(resource.data)
+            .affectedKeys().hasOnly([
+              'guestId',
+              'guestEmail',
+              'guestRoster',
+              'status',
+              'updatedAt',
+              'expireAt'
+            ]);
+      }
+
+      function lockedRostersUnchanged() {
+        return !tableLocked()
+          || (
+            request.resource.data.hostRoster == resource.data.hostRoster
+            && request.resource.data.guestRoster == resource.data.guestRoster
+          );
+      }
+
+      // Совместимость с прежним дашбордом.
+      // battleState не является адресным состоянием нового поля.
+
+      function validParticipantUpdate() {
+        let changed = request.resource.data.diff(resource.data)
+          .affectedKeys();
+
+        return hostUnchanged()
+          && guestUnchanged()
+          && lockedRostersUnchanged()
+          && (
+            (
+              isHost()
+              && changed.hasOnly([
+                'hostRoster',
+                'battleState',
+                'status',
+                'updatedAt',
+                'expireAt'
+              ])
+            )
+            || (
+              isGuest()
+              && changed.hasOnly([
+                'guestRoster',
+                'battleState',
+                'status',
+                'updatedAt',
+                'expireAt'
+              ])
+            )
+          );
+      }
+
+      function validTableLock() {
+        return (isHost() || isGuest())
+          && !tableLocked()
+          && resource.data.hostId is string
+          && resource.data.guestId is string
+          && resource.data.hostId != resource.data.guestId
+          && resource.data.hostRoster is map
+          && resource.data.hostRoster.units is list
+          && resource.data.hostRoster.units.size() > 0
+          && resource.data.guestRoster is map
+          && resource.data.guestRoster.units is list
+          && resource.data.guestRoster.units.size() > 0
+          && request.resource.data.tableLocked == true
+          && request.resource.data.updatedAt == request.time
+          && request.resource.data.diff(resource.data)
+            .affectedKeys().hasOnly([
+              'tableLocked',
+              'updatedAt'
+            ]);
+      }
+
+       // Чтение по конкретному коду сохраняем для существующего
+      // присоединения и проверки свободного кода комнаты.
+      //
+      // Это ещё не полная приватность документа:
+      // вошедший пользователь, знающий код, может прочитать комнату.
+      allow get: if signedIn();
+
+      // Список разрешён только для собственных комнат.
+      // Клиентский запрос обязан ограничивать hostId или guestId
+      // идентификатором текущего пользователя.
+      allow list: if signedIn()
+        && (
+          resource.data.hostId == request.auth.uid
+          || resource.data.guestId == request.auth.uid
+        );
+
+      allow create: if validCreation();
+
+      allow update: if validJoin()
+        || validGuestLeave()
+        || validParticipantUpdate()
+        || validTableLock();
+
+      allow delete: if isHost();
+
+      // ====================================================================
+      // Общие функции онлайн-поля
+      // ====================================================================
+
+      function tableRoom() {
+        return get(
+          /databases/$(database)/documents/rooms/$(roomId)
+        ).data;
+      }
+
+      function tableParticipant() {
+        let room = tableRoom();
+
+        return request.auth != null
+          && (
+            room.hostId == request.auth.uid
+            || room.guestId == request.auth.uid
+          );
+      }
+
+      function tableOwnSide(side) {
+        let room = tableRoom();
+
+        return request.auth != null
+          && (
+            (
+              side == 'a'
+              && room.hostId == request.auth.uid
+              && room.guestId != request.auth.uid
+            )
+            || (
+              side == 'b'
+              && room.guestId == request.auth.uid
+              && room.hostId != request.auth.uid
+            )
+          );
+      }
+
+      function tableLockedAfter() {
+        return getAfter(
+          /databases/$(database)/documents/rooms/$(roomId)
+        ).data.get('tableLocked', false) == true;
+      }
+
+      function tableCoordinate(position) {
+        return position is map
+          && position.keys().hasAll(['x', 'y'])
+          && position.keys().hasOnly(['x', 'y'])
+          && position.x is int
+          && position.y is int
+          && position.x >= 0
+          && position.x < 14
+          && position.y >= 0
+          && position.y < 14;
+      }
+
+      function tableCellId(position) {
+        return string(position.x) + '_' + string(position.y);
+      }
+
+            // ====================================================================
+      // Отдельные записи лога боя нового формата
+      //
+      // instanceId в пути должен совпадать с текущим экземпляром комнаты.
+      // Доступ — только подтверждённым участникам текущей комнаты.
+      // ====================================================================
+
+      match /battleLogInstances/{instanceId}/entries/{entryId} {
+
+        function validLogParticipant() {
+          let room = tableRoom();
+
+          return request.auth != null
+            && request.auth.token.email_verified == true
+            && room.get('instanceId', null) is string
+            && room.instanceId == instanceId
+            && (
+              (
+                room.hostId == request.auth.uid
+                && room.guestId != request.auth.uid
+              )
+              || (
+                room.guestId == request.auth.uid
+                && room.hostId != request.auth.uid
+              )
+            );
+        }
+
+        function validLogEntry() {
+          let data = request.resource.data;
+
+          return data.keys().hasAll([
+              'authorId',
+              'author',
+              'round',
+              'unitTitle',
+              'text',
+              'createdAt'
+            ])
+            && data.keys().hasOnly([
+              'authorId',
+              'author',
+              'round',
+              'unitTitle',
+              'text',
+              'createdAt'
+            ])
+            && data.authorId == request.auth.uid
+            && data.author is string
+            && data.author.size() >= 1
+            && data.author.size() <= 120
+            && data.round is int
+            && data.round >= 1
+            && data.round <= 9007199254740991
+            && data.unitTitle is string
+            && data.unitTitle.size() <= 200
+            && data.text is string
+            && data.text.size() >= 1
+            && data.text.size() <= 2000
+            && data.createdAt == request.time;
+        }
+
+        allow read: if validLogParticipant();
+
+        allow create: if validLogParticipant()
+          && validLogEntry();
+
+        // Запись после создания не редактируется.
+        allow update: if false;
+
+        // Оба текущих участника могут удалять записи общего лога,
+        // как и в существующем интерфейсе.
+        allow delete: if validLogParticipant();
+      }
+
+      // ====================================================================
+      // Общие позиции моделей
+      // ====================================================================
+
+      match /tableUnits/{unitId} {
+
+        function validIdentity(data) {
+          let room = tableRoom();
+          let roster = data.side == 'a'
+            ? room.hostRoster
+            : room.guestRoster;
+
+          return data.keys().hasAll([
+              'side',
+              'unitIndex',
+              'position',
+              'updatedAt'
+            ])
+            && data.keys().hasOnly([
+              'side',
+              'unitIndex',
+              'position',
+              'updatedAt'
+            ])
+            && tableOwnSide(data.side)
+            && tableLockedAfter()
+            && data.unitIndex is int
+            && data.unitIndex >= 0
+            && roster is map
+            && roster.units is list
+            && data.unitIndex < roster.units.size()
+            && unitId == data.side + '_' + string(data.unitIndex)
+            && data.updatedAt == request.time;
+        }
+
+        function destinationLinked(data) {
+          return data.position == null
+            || (
+              tableCoordinate(data.position)
+              && getAfter(
+                /databases/$(database)/documents/rooms/$(roomId)/tableCells/$(tableCellId(data.position))
+              ).data.unitId == unitId
+            );
+        }
+
+        function previousCellReleased() {
+          return resource.data.position == null
+            || request.resource.data.position == resource.data.position
+            || !existsAfter(
+              /databases/$(database)/documents/rooms/$(roomId)/tableCells/$(tableCellId(resource.data.position))
+            );
+        }
+
+        allow read: if tableParticipant();
+
+        allow create: if validIdentity(request.resource.data)
+          && destinationLinked(request.resource.data);
+
+        allow update: if validIdentity(request.resource.data)
+          && request.resource.data.side == resource.data.side
+          && request.resource.data.unitIndex == resource.data.unitIndex
+          && destinationLinked(request.resource.data)
+          && previousCellReleased();
+
+        allow delete: if false;
+      }
+
+      // ====================================================================
+      // Занятые клетки
+      // ====================================================================
+
+      match /tableCells/{cellId} {
+
+        function validCell() {
+          let data = request.resource.data;
+          let unit = getAfter(
+            /databases/$(database)/documents/rooms/$(roomId)/tableUnits/$(data.unitId)
+          ).data;
+
+          return data.keys().hasAll(['unitId', 'x', 'y'])
+            && data.keys().hasOnly(['unitId', 'x', 'y'])
+            && data.unitId is string
+            && tableLockedAfter()
+            && tableCoordinate({'x': data.x, 'y': data.y})
+            && cellId == string(data.x) + '_' + string(data.y)
+            && tableOwnSide(unit.side)
+            && data.unitId == unit.side + '_' + string(unit.unitIndex)
+            && unit.position == {'x': data.x, 'y': data.y};
+        }
+
+        function canReleaseCell() {
+          let before = get(
+            /databases/$(database)/documents/rooms/$(roomId)/tableUnits/$(resource.data.unitId)
+          ).data;
+
+          let after = getAfter(
+            /databases/$(database)/documents/rooms/$(roomId)/tableUnits/$(resource.data.unitId)
+          ).data;
+
+          return tableOwnSide(before.side)
+            && tableLockedAfter()
+            && after.position != {
+              'x': resource.data.x,
+              'y': resource.data.y
+            };
+        }
+
+        allow read: if tableParticipant();
+        allow create: if validCell();
+        allow update: if false;
+        allow delete: if canReleaseCell();
+      }
+
+      // ====================================================================
+      // Ручные активация и усталость
+      // ====================================================================
+
+      match /tableStatus/{unitId} {
+
+        function currentActivationEpoch() {
+          let path = /databases/$(database)/documents/rooms/$(roomId)/tableRound/state;
+
+          return exists(path)
+            ? get(path).data.activationEpoch
+            : 0;
+        }
+
+        function validStatusWrite() {
+          let data = request.resource.data;
+          let room = tableRoom();
+          let roster = data.side == 'a'
+            ? room.hostRoster
+            : room.guestRoster;
+
+          return request.auth != null
+            && request.auth.token.email_verified == true
+            && data.keys().hasAll([
+              'side',
+              'unitIndex',
+              'activated',
+              'fatigued',
+              'activationEpoch',
+              'updatedAt'
+            ])
+            && data.keys().hasOnly([
+              'side',
+              'unitIndex',
+              'activated',
+              'fatigued',
+              'activationEpoch',
+              'updatedAt'
+            ])
+            && tableOwnSide(data.side)
+            && room.get('tableLocked', false) == true
+            && data.unitIndex is int
+            && data.unitIndex >= 0
+            && roster is map
+            && roster.units is list
+            && data.unitIndex < roster.units.size()
+            && unitId == data.side + '_' + string(data.unitIndex)
+            && data.activated is bool
+            && data.fatigued is bool
+            && data.activationEpoch is int
+            && data.activationEpoch >= 0
+            && data.activationEpoch <= 9007199254740991
+            && data.activationEpoch == currentActivationEpoch()
+            && data.updatedAt == request.time;
+        }
+
+        allow read: if tableParticipant();
+        allow create: if validStatusWrite();
+
+        allow update: if validStatusWrite()
+          && request.resource.data.side == resource.data.side
+          && request.resource.data.unitIndex == resource.data.unitIndex;
+
+        allow delete: if false;
+      }
+
+      // ====================================================================
+      // Общий ручной раунд
+      // ====================================================================
+
+      match /tableRound/{stateId} {
+
+        function roundHost() {
+          let room = tableRoom();
+
+          return request.auth != null
+            && request.auth.token.email_verified == true
+            && room.hostId == request.auth.uid
+            && room.guestId != request.auth.uid
+            && room.get('tableLocked', false) == true;
+        }
+
+        function validRoundData() {
+          let data = request.resource.data;
+
+          return stateId == 'state'
+            && data.keys().hasAll([
+              'round',
+              'activationEpoch',
+              'updatedAt'
+            ])
+            && data.keys().hasOnly([
+              'round',
+              'activationEpoch',
+              'updatedAt'
+            ])
+            && data.round is int
+            && data.round >= 1
+            && data.round <= 9007199254740991
+            && data.activationEpoch is int
+            && data.activationEpoch >= 0
+            && data.activationEpoch <= 9007199254740991
+            && data.updatedAt == request.time;
+        }
+
+        function validRoundStep(oldRound, oldEpoch) {
+          let data = request.resource.data;
+
+          return (
+              data.round == oldRound + 1
+              && data.activationEpoch == oldEpoch + 1
+            )
+            || (
+              data.round == oldRound
+              && data.activationEpoch == oldEpoch + 1
+            )
+            || (
+              oldRound > 1
+              && data.round == oldRound - 1
+              && data.activationEpoch == oldEpoch
+            );
+        }
+
+        allow read: if tableParticipant();
+
+        // Отсутствие документа: раунд 1, версия активаций 0.
+
+        allow create: if roundHost()
+          && validRoundData()
+          && validRoundStep(1, 0);
+
+        allow update: if roundHost()
+          && validRoundData()
+          && validRoundStep(
+            resource.data.round,
+            resource.data.activationEpoch
+          );
+
+        allow delete: if false;
+      }
+
+      // ====================================================================
+      // Общие заметки моделей
+      // ====================================================================
+
+      match /tableNotes/{unitId} {
+
+        function validNoteWrite() {
+          let data = request.resource.data;
+          let room = tableRoom();
+          let roster = data.side == 'a'
+            ? room.hostRoster
+            : room.guestRoster;
+
+          return request.auth != null
+            && request.auth.token.email_verified == true
+            && data.keys().hasAll([
+              'side',
+              'unitIndex',
+              'note',
+              'updatedAt'
+            ])
+            && data.keys().hasOnly([
+              'side',
+              'unitIndex',
+              'note',
+              'updatedAt'
+            ])
+            && tableOwnSide(data.side)
+            && room.get('tableLocked', false) == true
+            && data.unitIndex is int
+            && data.unitIndex >= 0
+            && roster is map
+            && roster.units is list
+            && data.unitIndex < roster.units.size()
+            && unitId == data.side + '_' + string(data.unitIndex)
+            && data.note is string
+            && data.note.size() <= 2000
+            && data.updatedAt == request.time;
+        }
+
+        allow read: if tableParticipant();
+        allow create: if validNoteWrite();
+
+        allow update: if validNoteWrite()
+          && request.resource.data.side == resource.data.side
+          && request.resource.data.unitIndex == resource.data.unitIndex;
+
+        allow delete: if false;
+      }
+
+      // ====================================================================
+      // Направление моделей
+      // ====================================================================
+
+      match /tableFacing/{unitId} {
+
+        function validFacingWrite() {
+          let data = request.resource.data;
+          let room = tableRoom();
+          let roster = data.side == 'a'
+            ? room.hostRoster
+            : room.guestRoster;
+
+          return request.auth != null
+            && request.auth.token.email_verified == true
+            && data.keys().hasAll([
+              'side',
+              'unitIndex',
+              'facing',
+              'updatedAt'
+            ])
+            && data.keys().hasOnly([
+              'side',
+              'unitIndex',
+              'facing',
+              'updatedAt'
+            ])
+            && room.get('tableLocked', false) == true
+            && tableOwnSide(data.side)
+            && data.unitIndex is int
+            && data.unitIndex >= 0
+            && roster is map
+            && roster.units is list
+            && data.unitIndex < roster.units.size()
+            && unitId == data.side + '_' + string(data.unitIndex)
+            && data.facing in ['n', 'e', 's', 'w']
+            && data.updatedAt == request.time;
+        }
+
+        allow read: if tableParticipant();
+        allow create: if validFacingWrite();
+
+        allow update: if validFacingWrite()
+          && request.resource.data.side == resource.data.side
+          && request.resource.data.unitIndex == resource.data.unitIndex;
+
+        allow delete: if false;
+      }
+
+      // ====================================================================
+      // Текущее ХП
+      // ====================================================================
+
+      match /tableHealth/{unitId} {
+
+        function healthMaximum(unit) {
+          return unit.maxHp
+            + (
+              unit.get('artifactId', null)
+                == 'artifact-survival-amulet'
+                ? 2
+                : 0
+            );
+        }
+
+        function validHealthWrite() {
+          let data = request.resource.data;
+          let room = tableRoom();
+          let roster = data.side == 'a'
+            ? room.hostRoster
+            : room.guestRoster;
+
+          return data.keys().hasAll([
+              'side',
+              'unitIndex',
+              'currentHp',
+              'updatedAt'
+            ])
+            && data.keys().hasOnly([
+              'side',
+              'unitIndex',
+              'currentHp',
+              'updatedAt'
+            ])
+            && room.get('tableLocked', false) == true
+            && tableOwnSide(data.side)
+            && data.unitIndex is int
+            && data.unitIndex >= 0
+            && roster is map
+            && roster.units is list
+            && data.unitIndex < roster.units.size()
+            && unitId == data.side + '_' + string(data.unitIndex)
+            && roster.units[data.unitIndex].maxHp is int
+            && roster.units[data.unitIndex].maxHp > 0
+            && data.currentHp is int
+            && data.currentHp >= 0
+            && data.currentHp
+              <= healthMaximum(roster.units[data.unitIndex])
+            && data.updatedAt == request.time;
+        }
+
+        allow read: if tableParticipant();
+        allow create: if validHealthWrite();
+
+        allow update: if validHealthWrite()
+          && request.resource.data.side == resource.data.side
+          && request.resource.data.unitIndex == resource.data.unitIndex;
+
+        allow delete: if false;
+      }
+
+      // ====================================================================
+      // Версия штатного редактора ландшафта
+      // ====================================================================
+
+      match /tableTerrainMeta/{metaId} {
+
+        function terrainMetaHost() {
+          let room = tableRoom();
+
+          return request.auth != null
+            && request.auth.token.email_verified == true
+            && room.hostId == request.auth.uid
+            && room.guestId != request.auth.uid;
+        }
+
+        function validTerrainMeta() {
+          let data = request.resource.data;
+
+          return metaId == 'layout'
+            && data.keys().hasAll([
+              'revision',
+              'updatedAt'
+            ])
+            && data.keys().hasOnly([
+              'revision',
+              'updatedAt'
+            ])
+            && data.revision is int
+            && data.revision >= 1
+            && data.revision <= 9007199254740991
+            && data.updatedAt == request.time;
+        }
+
+        allow read: if tableParticipant();
+
+        allow create: if terrainMetaHost()
+          && validTerrainMeta()
+          && request.resource.data.revision == 1;
+
+        allow update: if terrainMetaHost()
+          && validTerrainMeta()
+          && request.resource.data.revision
+            == resource.data.revision + 1;
+
+        allow delete: if false;
+      }
+
+      // ====================================================================
+      // Общий ландшафт
+      // ====================================================================
+
+      // Проверяется отдельный документ.
+      // Глобальные пересечения, уникальность layer,
+      // суммы высот и запрет накрытия моделей
+      // остаются проверками штатного клиента.
+
+      match /tableTerrain/{tileId} {
+
+        function terrainHost() {
+          let room = tableRoom();
+
+          return request.auth != null
+            && request.auth.token.email_verified == true
+            && room.hostId == request.auth.uid
+            && room.guestId != request.auth.uid;
+        }
+
+        function validTerrainBase(data) {
+          return data.keys().hasAll([
+              'type',
+              'shape',
+              'width',
+              'depth',
+              'rotation',
+              'x',
+              'y',
+              'height',
+              'updatedAt'
+            ])
+            && data.type in [
+              'meadow',
+              'forest',
+              'river',
+              'mountain'
+            ]
+            && data.shape in [
+              'rectangle',
+              'corner',
+              'line'
+            ]
+            && data.width is int
+            && data.width >= 1
+            && data.width <= 14
+            && data.depth is int
+            && data.depth >= 1
+            && data.depth <= 14
+            && (
+              data.shape != 'line'
+              || data.depth == 1
+            )
+            && data.rotation is int
+            && data.rotation >= 0
+            && data.rotation <= 3
+            && data.x is int
+            && data.y is int
+            && data.x >= 0
+            && data.y >= 0
+            && data.height is int
+            && data.height >= -9007199254740991
+            && data.height <= 9007199254740991
+            && (
+              (
+                data.rotation in [0, 2]
+                && data.x + data.width <= 14
+                && data.y + data.depth <= 14
+              )
+              || (
+                data.rotation in [1, 3]
+                && data.x + data.depth <= 14
+                && data.y + data.width <= 14
+              )
+            )
+            && data.updatedAt == request.time;
+        }
+
+        function validLegacyTerrain(data) {
+          return data.keys().hasOnly([
+            'type',
+            'shape',
+            'width',
+            'depth',
+            'rotation',
+            'x',
+            'y',
+            'height',
+            'updatedAt'
+          ]);
+        }
+
+        function validLayeredTerrain(data) {
+          return data.keys().hasAll([
+              'schemaVersion',
+              'layer'
+            ])
+            && data.keys().hasOnly([
+              'type',
+              'shape',
+              'width',
+              'depth',
+              'rotation',
+              'x',
+              'y',
+              'height',
+              'updatedAt',
+              'schemaVersion',
+              'layer'
+            ])
+            && data.schemaVersion == 2
+            && data.layer is int
+            && data.layer >= 0
+            && data.layer <= 9007199254740991;
+        }
+
+        function validTerrainWrite() {
+          let data = request.resource.data;
+
+          return validTerrainBase(data)
+            && (
+              validLegacyTerrain(data)
+              || validLayeredTerrain(data)
+            );
+        }
+
+        function formatNotDowngraded() {
+          return resource.data.get('schemaVersion', 1) != 2
+            || request.resource.data.get('schemaVersion', 1) == 2;
+        }
+
+        allow read: if tableParticipant();
+
+        allow create: if terrainHost()
+          && validTerrainWrite();
+
+        allow update: if terrainHost()
+          && validTerrainWrite()
+          && formatNotDowngraded();
+
+        allow delete: if terrainHost();
+      }
+
+      // ====================================================================
+      // Общие ручные КТ и счёт
+      // ====================================================================
+
+      // Уникальность ID и клеток всех КТ проверяет клиент.
+      // Rules проверяют формат точек и права изменения.
+
+      match /tableMission/{stateId} {
+
+        function missionParticipant() {
+          let room = tableRoom();
+
+          return request.auth != null
+            && request.auth.token.email_verified == true
+            && room.get('tableLocked', false) == true
+            && (
+              (
+                room.hostId == request.auth.uid
+                && room.guestId != request.auth.uid
+              )
+              || (
+                room.guestId == request.auth.uid
+                && room.hostId != request.auth.uid
+              )
+            );
+        }
+
+        function missionHost() {
+          let room = tableRoom();
+
+          return request.auth != null
+            && room.hostId == request.auth.uid
+            && room.guestId != request.auth.uid;
+        }
+
+        function validMissionPoint(point) {
+          return point is map
+            && point.keys().hasAll([
+              'id',
+              'title',
+              'x',
+              'y',
+              'owner'
+            ])
+            && point.keys().hasOnly([
+              'id',
+              'title',
+              'x',
+              'y',
+              'owner'
+            ])
+            && point.id is string
+            && point.id.matches('^[a-zA-Z0-9-]{1,80}$')
+            && point.title is string
+            && point.title.size() >= 1
+            && point.title.size() <= 80
+            && point.x is int
+            && point.x >= 0
+            && point.x < 14
+            && point.y is int
+            && point.y >= 0
+            && point.y < 14
+            && point.owner in ['neutral', 'a', 'b'];
+        }
+
+        function validMissionPointAt(points, index) {
+          return points.size() <= index
+            || validMissionPoint(points[index]);
+        }
+
+        function validMissionPoints(points) {
+          return points is list
+            && points.size() <= 30
+            && validMissionPointAt(points, 0)
+            && validMissionPointAt(points, 1)
+            && validMissionPointAt(points, 2)
+            && validMissionPointAt(points, 3)
+            && validMissionPointAt(points, 4)
+            && validMissionPointAt(points, 5)
+            && validMissionPointAt(points, 6)
+            && validMissionPointAt(points, 7)
+            && validMissionPointAt(points, 8)
+            && validMissionPointAt(points, 9)
+            && validMissionPointAt(points, 10)
+            && validMissionPointAt(points, 11)
+            && validMissionPointAt(points, 12)
+            && validMissionPointAt(points, 13)
+            && validMissionPointAt(points, 14)
+            && validMissionPointAt(points, 15)
+            && validMissionPointAt(points, 16)
+            && validMissionPointAt(points, 17)
+            && validMissionPointAt(points, 18)
+            && validMissionPointAt(points, 19)
+            && validMissionPointAt(points, 20)
+            && validMissionPointAt(points, 21)
+            && validMissionPointAt(points, 22)
+            && validMissionPointAt(points, 23)
+            && validMissionPointAt(points, 24)
+            && validMissionPointAt(points, 25)
+            && validMissionPointAt(points, 26)
+            && validMissionPointAt(points, 27)
+            && validMissionPointAt(points, 28)
+            && validMissionPointAt(points, 29);
+        }
+
+        function validMissionData() {
+          let data = request.resource.data;
+
+          return stateId == 'state'
+            && data.keys().hasAll([
+              'version',
+              'revision',
+              'scores',
+              'objectives',
+              'changedPoint',
+              'updatedAt'
+            ])
+            && data.keys().hasOnly([
+              'version',
+              'revision',
+              'scores',
+              'objectives',
+              'changedPoint',
+              'updatedAt'
+            ])
+            && data.version == 1
+            && data.revision is int
+            && data.revision >= 1
+            && data.revision <= 9007199254740991
+            && data.scores is map
+            && data.scores.keys().hasAll(['a', 'b'])
+            && data.scores.keys().hasOnly(['a', 'b'])
+            && data.scores.a is int
+            && data.scores.a >= 0
+            && data.scores.a <= 99999
+            && data.scores.b is int
+            && data.scores.b >= 0
+            && data.scores.b <= 99999
+            && validMissionPoints(data.objectives)
+            && data.changedPoint is int
+            && data.changedPoint >= -1
+            && data.changedPoint < data.objectives.size()
+            && data.updatedAt == request.time;
+        }
+
+        function ownScoreOnly(oldScores, oldPoints) {
+          let data = request.resource.data;
+          let room = tableRoom();
+
+          return data.changedPoint == -1
+            && data.objectives == oldPoints
+            && (
+              (
+                room.hostId == request.auth.uid
+                && data.scores.b == oldScores.b
+              )
+              || (
+                room.guestId == request.auth.uid
+                && data.scores.a == oldScores.a
+              )
+            );
+        }
+
+        function hostLayoutOnly(oldScores) {
+          return missionHost()
+            && request.resource.data.changedPoint == -1
+            && request.resource.data.scores == oldScores;
+        }
+
+        function pointOwnerOnly() {
+          let old = resource.data;
+          let data = request.resource.data;
+          let index = data.changedPoint;
+
+          return index >= 0
+            && index < old.objectives.size()
+            && data.scores == old.scores
+            && data.objectives.size() == old.objectives.size()
+            && data.objectives[index].diff(
+              old.objectives[index]
+            ).affectedKeys().hasOnly(['owner'])
+            && data.objectives.removeAll([
+              data.objectives[index]
+            ]) == old.objectives.removeAll([
+              old.objectives[index]
+            ]);
+        }
+
+        allow read: if tableParticipant();
+
+        allow create: if missionParticipant()
+          && validMissionData()
+          && request.resource.data.revision == 1
+          && (
+            ownScoreOnly({'a': 0, 'b': 0}, [])
+            || hostLayoutOnly({'a': 0, 'b': 0})
+          );
+
+        allow update: if missionParticipant()
+          && validMissionData()
+          && resource.data.version == 1
+          && request.resource.data.revision
+            == resource.data.revision + 1
+          && (
+            ownScoreOnly(
+              resource.data.scores,
+              resource.data.objectives
+            )
+            || hostLayoutOnly(resource.data.scores)
+            || pointOwnerOnly()
+          );
+
+        allow delete: if false;
+      }
+
+      // ====================================================================
+      // Общая текстовая памятка сценария
+      // ====================================================================
+
+      // Не содержит карту.
+      // Доступна для подготовки хостом до фиксации составов.
+
+      match /tableScenario/{stateId} {
+
+        function scenarioHost() {
+          let room = tableRoom();
+
+          return request.auth != null
+            && request.auth.token.email_verified == true
+            && room.hostId == request.auth.uid
+            && room.guestId != request.auth.uid;
+        }
+
+        function validScenarioSections(sections) {
+          return sections is map
+            && sections.keys().hasAll([
+              'preparation',
+              'deployment',
+              'duration',
+              'scoring',
+              'specialRules'
+            ])
+            && sections.keys().hasOnly([
+              'preparation',
+              'deployment',
+              'duration',
+              'scoring',
+              'specialRules'
+            ])
+            && sections.preparation is string
+            && sections.preparation.size() <= 12000
+            && sections.deployment is string
+            && sections.deployment.size() <= 12000
+            && sections.duration is string
+            && sections.duration.size() <= 12000
+            && sections.scoring is string
+            && sections.scoring.size() <= 12000
+            && sections.specialRules is string
+            && sections.specialRules.size() <= 12000;
+        }
+
+        function validScenarioMemo(memo) {
+          return memo is map
+            && memo.keys().hasAll([
+              'sourceId',
+              'sourceRevision',
+              'name',
+              'status',
+              'sections'
+            ])
+            && memo.keys().hasOnly([
+              'sourceId',
+              'sourceRevision',
+              'name',
+              'status',
+              'sections'
+            ])
+            && memo.sourceId is string
+            && memo.sourceId.size() >= 1
+            && memo.sourceId.size() <= 120
+            && memo.sourceRevision is int
+            && memo.sourceRevision >= 1
+            && memo.sourceRevision <= 9007199254740991
+            && memo.name is string
+            && memo.name.size() >= 1
+            && memo.name.size() <= 120
+            && memo.status in ['draft', 'test-ready']
+            && validScenarioSections(memo.sections);
+        }
+
+        function validScenarioData() {
+          let data = request.resource.data;
+
+          return stateId == 'state'
+            && data.keys().hasAll([
+              'version',
+              'revision',
+              'memo',
+              'updatedAt'
+            ])
+            && data.keys().hasOnly([
+              'version',
+              'revision',
+              'memo',
+              'updatedAt'
+            ])
+            && data.version == 1
+            && data.revision is int
+            && data.revision >= 1
+            && data.revision <= 9007199254740991
+            && (
+              data.memo == null
+              || validScenarioMemo(data.memo)
+            )
+            && data.updatedAt == request.time;
+        }
+
+        allow read: if tableParticipant();
+
+        allow create: if scenarioHost()
+          && validScenarioData()
+          && request.resource.data.revision == 1;
+
+        allow update: if scenarioHost()
+          && validScenarioData()
+          && resource.data.version == 1
+          && request.resource.data.revision
+            == resource.data.revision + 1;
+
+        // Снятие памятки: memo == null с увеличением revision.
+        allow delete: if false;
+      }
+
+      // ====================================================================
+      // Отдельные неизменяемые записи бросков
+      // ====================================================================
+
+      match /diceRolls/{rollId} {
+
+        function roomData() {
+          return get(
+            /databases/$(database)/documents/rooms/$(roomId)
+          ).data;
+        }
+
+        function participant(room) {
+          return request.auth != null
+            && (
+              room.hostId == request.auth.uid
+              || room.guestId == request.auth.uid
+            );
+        }
+
+        function validDie(value) {
+          return value is int
+            && value >= 1
+            && value <= 6;
+        }
+
+        function validValues(values, count) {
+          return values is list
+            && values.size() == count
+            && validDie(values[0])
+            && validDie(values[1])
+            && validDie(values[2])
+            && (count < 4 || validDie(values[3]))
+            && (count < 5 || validDie(values[4]));
+        }
+
+        function validCategory(role, count) {
+          return role is string
+            && (
+              (
+                count == 3
+                && role.lower().matches(
+                  '^(базовый|базовая|базовые)( модель| отряд)?( *[(].*[)])? *$'
+                )
+              )
+              || (
+                count == 4
+                && role.lower().matches(
+                  '^(элита|элитный|элитная)( модель| отряд)?( *[(].*[)])? *$'
+                )
+              )
+              || (
+                count == 5
+                && role.lower().matches(
+                  '^(герой|герои)( *[(].*[)])? *$'
+                )
+              )
+            );
+        }
+
+        function validRollForRoster(data, roster) {
+          return roster is map
+            && roster.units is list
+            && data.unitIndex is int
+            && data.unitIndex >= 0
+            && data.unitIndex < roster.units.size()
+            && validCategory(
+              roster.units[data.unitIndex].role,
+              data.count
+            )
+            && validValues(data.values, data.count);
+        }
+
+        function validRoll() {
+          let room = roomData();
+          let data = request.resource.data;
+
+          return participant(room)
+            && data.keys().hasAll([
+              'authorId',
+              'side',
+              'unitIndex',
+              'count',
+              'values',
+              'createdAt'
+            ])
+            && data.keys().hasOnly([
+              'authorId',
+              'side',
+              'unitIndex',
+              'count',
+              'values',
+              'createdAt'
+            ])
+            && data.authorId == request.auth.uid
+            && data.createdAt == request.time
+            && data.count is int
+            && (
+              (
+                data.side == 'a'
+                && room.hostId == request.auth.uid
+                && validRollForRoster(data, room.hostRoster)
+              )
+              || (
+                data.side == 'b'
+                && room.guestId == request.auth.uid
+                && validRollForRoster(data, room.guestRoster)
+              )
+            );
+        }
+
+        allow read: if participant(roomData());
+        allow create: if validRoll();
+        allow update, delete: if false;
+      }
+    }
+  }
+}

@@ -1383,9 +1383,12 @@ body.play-page {
     font-size: 0.73rem;
   }
 
-  .dash-meta,
-  #resources-panel {
+  .dash-meta {
     grid-template-columns: minmax(0, 1fr);
+  }
+
+  #resources-panel {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
   .dash-meta > span:last-child {
@@ -1815,5 +1818,48 @@ body.play-page {
 
   .bu-card.compact .stance-btn {
     font-size: 0.73rem;
+  }
+}
+
+/* Открытые группы действий игрового центра */
+.dash-header-actions {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 12px;
+}
+
+.dash-action-group {
+  min-width: 0;
+}
+
+.dash-action-group-title {
+  margin: 0 0 5px;
+  color: var(--text-muted);
+  font-size: 0.75rem;
+  font-weight: 600;
+}
+
+.dash-action-group-buttons {
+  display: flex;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 7px;
+}
+
+@media (max-width: 900px) {
+  .dash-action-group-buttons {
+    justify-content: flex-start;
+  }
+}
+
+@media (max-width: 380px) {
+  .dash-header-actions {
+    display: flex;
+  }
+
+  .dash-action-group-buttons {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }

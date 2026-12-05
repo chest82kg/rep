@@ -175,6 +175,24 @@ export function initTableLayout() {
 
   if (terrain) terrainPane.append(terrain);
 
+  if (scenarioMemo) {
+    const memoButton = document.createElement('button');
+
+    memoButton.type = 'button';
+    memoButton.className = 'builder-action-btn';
+    memoButton.textContent = 'К памятке сценария';
+
+    memoButton.addEventListener('click', () => {
+      scenarioMemo.scrollIntoView({
+        block: 'start',
+        inline: 'nearest',
+        behavior: 'instant'
+      });
+    });
+
+    missionPane.append(memoButton);
+  }
+
   if (mission) {
     missionPane.append(mission);
   } else {

@@ -164,6 +164,11 @@ export function initWorkshopWorkspace() {
 
     maps.dataset.workspaceTool = key;
 
+    // Уведомляем редакторы после обновления выбранного слоя.
+    maps.dispatchEvent(new CustomEvent('ws:layer-change', {
+      detail: { layer: key }
+    }));
+
     // Возвращаем панель к началу при смене инструмента.
     inspector.scrollTop = 0;
   }

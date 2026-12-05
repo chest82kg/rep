@@ -35,6 +35,7 @@ import {
   onAuthStateChanged
 } from 'https://www.gstatic.com/firebasejs/10.8.0/firebase-auth.js';
 
+import QRCode from 'qrcode';
 import { escapeHtml } from '../utils/escape.js';
 import { parseUnitCard } from '../utils/unit-parser.js';
 
@@ -48,7 +49,8 @@ import {
 
 import {
   startRoomSync,
-  stopRoomSync
+  stopRoomSync,
+  showRoomSyncError
 } from './room-sync.js';
 
 // --------------------------------------------------------------------------
@@ -170,14 +172,6 @@ function buildRoomShareURL(code) {
   url.searchParams.set('room', code);
 
   return url.toString();
-}
-
-function buildQRImageURL(data) {
-  return (
-    'https://api.qrserver.com/v1/create-qr-code/' +
-    '?size=220x220&margin=8&data=' +
-    encodeURIComponent(data)
-  );
 }
 
 function updateURLWithRoom(code) {
@@ -622,7 +616,7 @@ async function renderActiveRooms(body) {
     });
 
     if (!rooms.size) {
-      container.replaceChildren();
+      container.textContent = 'У вас нет активных комнат.';
       return;
     }
 
@@ -839,7 +833,8 @@ async function enterRoom(roomId) {
 
       console.error('Room snapshot error:', error);
 
-      stopRoomSync();
+      stopRoomSync({ preserveError: true });
+      showRoomSyncError('receive');
 
       showRoomMessage(
         'Ошибка синхронизации комнаты: ' +
@@ -1034,7 +1029,6 @@ function renderRoomPanel(body) {
 
   const code = room.code || room.id;
   const shareURL = buildRoomShareURL(code);
-  const qrURL = buildQRImageURL(shareURL);
 
   const tableURL = new URL(
     'virtual-table.html',
@@ -1047,6 +1041,21 @@ function renderRoomPanel(body) {
     <h2 style="color:var(--gold);">
       👥 Комната
     </h2>
+
+    <section style="margin-top:12px;padding:12px;
+                    border:1px solid var(--border);
+                    border-radius:8px;
+                    background:rgba(108,92,231,0.07);"
+             aria-label="Подготовка к партии">
+      <strong>Подготовка к партии</strong>
+      <ol style="margin:8px 0 0;padding-left:22px;
+                 color:var(--text-muted);font-size:0.9rem;
+                 line-height:1.6;">
+        <li>Пригласите соперника по коду или ссылке.</li>
+        <li>Каждый игрок выбирает свой ростер ниже.</li>
+        <li>Откройте виртуальный стол для подготовки поля.</li>
+      </ol>
+    </section>
 
     <div style="margin-top:16px;display:flex;gap:20px;
                 flex-wrap:wrap;align-items:flex-start;">
@@ -1081,7 +1090,7 @@ function renderRoomPanel(body) {
         </p>
 
         <img id="room-qr"
-             src="${escape(qrURL)}"
+             hidden
              alt="QR-код комнаты"
              width="180"
              height="180"
@@ -1153,14 +1162,24 @@ function renderRoomPanel(body) {
 
       <p style="margin:8px 0 0;color:var(--text-muted);
                 font-size:0.8rem;">
-        Общие позиции и онлайн-броски видны обоим участникам.
-        ХП и состояния моделей на поле пока не подключены.
+        На онлайн-столе доступны общие позиции, ХП и броски,
+        а также ручные отметки активации и усталости.
+        ХП стола учитывается отдельно от ХП игрового центра.
       </p>
     </div>
 
     <h3 style="color:var(--accent);margin-top:24px;">
       Ваш ростер
     </h3>
+
+    <div style="margin:12px 0;">
+      <button type="button"
+              class="builder-action-btn primary"
+              id="btn-select-my-roster"
+              ${locked || rosterWriteBusy ? 'disabled' : ''}>
+        ${locked ? '🔒 Ростер зафиксирован' : '📂 Выбрать мой ростер'}
+      </button>
+    </div>
 
     <div id="my-roster-panel"></div>
 
@@ -1172,13 +1191,6 @@ function renderRoomPanel(body) {
 
     <div style="margin-top:24px;display:flex;gap:10px;
                 flex-wrap:wrap;">
-      <button type="button"
-              class="builder-action-btn primary"
-              id="btn-select-my-roster"
-              ${locked || rosterWriteBusy ? 'disabled' : ''}>
-        ${locked ? '🔒 Ростер зафиксирован' : '📂 Выбрать мой ростер'}
-      </button>
-
       <button type="button"
               class="builder-action-btn"
               id="btn-leave-room"
@@ -1193,13 +1205,32 @@ function renderRoomPanel(body) {
   `;
 
   const qr = body.querySelector('#room-qr');
+  const qrFallback = body.querySelector('#room-qr-fallback');
 
-  qr?.addEventListener('error', () => {
+  const showQrFallback = () => {
+    if (!qr || body.querySelector('#room-qr') !== qr) return;
+
     qr.hidden = true;
+    if (qrFallback) qrFallback.hidden = false;
+  };
 
-    const fallback = body.querySelector('#room-qr-fallback');
-    if (fallback) fallback.hidden = false;
-  });
+  qr?.addEventListener('error', showQrFallback);
+
+  QRCode.toDataURL(shareURL, {
+    width: 220,
+    margin: 4
+  })
+    .then(dataURL => {
+      // Панель могла быть перерисована, пока создавался QR.
+      if (!qr || body.querySelector('#room-qr') !== qr) return;
+
+      qr.src = dataURL;
+      qr.hidden = false;
+    })
+    .catch(error => {
+      console.error('Ошибка создания QR комнаты:', error);
+      showQrFallback();
+    });
 
   body.querySelector('#btn-copy-code')
     ?.addEventListener('click', async () => {

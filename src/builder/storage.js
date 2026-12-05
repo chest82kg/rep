@@ -62,6 +62,20 @@ import {
   MAX_ROSTER_IMPORT_BYTES
 } from './roster-import.js';
 
+import {
+  listLocalApiRosters,
+  createLocalApiRoster,
+  updateLocalApiRoster,
+  deleteLocalApiRoster
+} from './local-rosters-api.js';
+
+// Стенд включается только специальным запуском Vite
+// и только на заранее согласованном локальном адресе.
+const ROSTER_TEST_MODE =
+  import.meta.env?.DEV === true &&
+  import.meta.env?.VITE_ROSTER_TEST === '1' &&
+  window.location.origin === 'http://127.0.0.1:5173';
+
 export let currentUser = null;
 
 let lastSavedDocId = null;
@@ -74,6 +88,119 @@ let saveBusy = false;
 let listActionBusy = false;
 
 let loadModalGeneration = 0;
+
+// Сигнал не содержит ростеров, идентификаторов или данных аккаунта.
+// Сервер остаётся источником списка.
+let rosterTestChannel = null;
+let refreshOpenTestRosterList = null;
+let pendingTestListRefresh = false;
+
+if (ROSTER_TEST_MODE && 'BroadcastChannel' in window) {
+  try {
+    rosterTestChannel = new BroadcastChannel(
+      'mt-local-roster-test-changes-v1'
+    );
+
+    rosterTestChannel.addEventListener('message', event => {
+      if (event.data !== 'rosters-changed') return;
+
+      pendingTestListRefresh = true;
+      runPendingTestListRefresh();
+    });
+  } catch (error) {
+    console.warn('Уведомления между вкладками недоступны:', error);
+  }
+}
+
+function announceTestRosterChange() {
+  try {
+    rosterTestChannel?.postMessage('rosters-changed');
+  } catch (error) {
+    // Ошибка уведомления не отменяет уже подтверждённое сохранение.
+    console.warn('Не удалось уведомить другую вкладку:', error);
+  }
+}
+
+function runPendingTestListRefresh() {
+  if (!pendingTestListRefresh || listActionBusy) return;
+
+  pendingTestListRefresh = false;
+  refreshOpenTestRosterList?.();
+}
+
+async function startRosterTestSession() {
+  try {
+    let response = await fetch('/api/roster-test/session', {
+      credentials: 'same-origin',
+      cache: 'no-store'
+    });
+
+    if (!response.ok) {
+      throw new Error('Не удалось проверить тестовую сессию.');
+    }
+
+    let result = await response.json();
+
+    if (!result.authenticated) {
+      const confirmed = confirm(
+        'Включить локальный тест ростеров?\n\n' +
+        'Будет создана тестовая сессия и, при необходимости, ' +
+        'искусственный аккаунт в базе mt_schema_check.\n\n' +
+        'Firebase и гостевые ростеры не используются.'
+      );
+
+      if (!confirmed) {
+        throw new Error(
+          'Тестовый вход отменён. Сохранение и список недоступны.'
+        );
+      }
+
+      response = await fetch('/api/roster-test/login', {
+        method: 'POST',
+        credentials: 'same-origin',
+        cache: 'no-store'
+      });
+
+      if (!response.ok) {
+        throw new Error('Не удалось создать тестовую сессию.');
+      }
+
+      result = await response.json();
+
+      if (!result.authenticated) {
+        throw new Error('Сервер не подтвердил тестовый вход.');
+      }
+    }
+
+    authGeneration += 1;
+    authReady = true;
+
+    currentUser = {
+      uid: 'local-roster-test',
+      email: 'локальный тест'
+    };
+
+    lastSavedDocId = null;
+    invalidateLoadModal();
+    renderAuthBadge();
+  } catch (error) {
+    console.error('Roster test session:', error);
+
+    authGeneration += 1;
+    authReady = false;
+    currentUser = null;
+    lastSavedDocId = null;
+
+    invalidateLoadModal();
+    renderAuthBadge();
+
+    showSaveMessage(
+      (error?.message || 'Ошибка тестовой сессии.') +
+      ' Обновите страницу для повторной проверки.',
+      'err'
+    );
+  }
+}
 
 function renderAuthBadge() {
   const badge = document.getElementById('builder-user-status');
@@ -123,6 +250,21 @@ function invalidateLoadModal() {
 function captureStorageContext() {
   initAuthWatcher();
 
+  if (ROSTER_TEST_MODE) {
+    if (!authReady || !currentUser) {
+      throw new Error(
+        'Тестовая сессия не готова. ' +
+        'Дождитесь проверки или обновите страницу.'
+      );
+    }
+
+    return {
+      generation: authGeneration,
+      uid: currentUser.uid,
+      testMode: true
+    };
+  }
+
   if (!authReady) {
     throw new Error(
       'Дождитесь проверки аккаунта и повторите действие.'
@@ -152,6 +294,16 @@ function captureStorageContext() {
 }
 
 function storageContextIsCurrent(context) {
+  if (ROSTER_TEST_MODE) {
+    return Boolean(
+      context.testMode === true &&
+      authReady &&
+      currentUser &&
+      context.generation === authGeneration &&
+      context.uid === currentUser.uid
+    );
+  }
+
   const actual = auth.currentUser;
 
   return Boolean(
@@ -438,7 +590,13 @@ export function initAuthWatcher() {
   authWatcherStarted = true;
   renderAuthBadge();
 
+  if (ROSTER_TEST_MODE) {
+    startRosterTestSession();
+    return;
+  }
+
   onAuthStateChanged(
+    
     auth,
 
     user => {
@@ -540,7 +698,65 @@ export async function saveRoster() {
   try {
     assertStorageContext(context);
 
-    if (context.uid !== null) {
+    if (context.testMode) {
+      // Сервер применяет trim() к имени.
+      payload.name = payload.name.trim();
+
+      const existing = await listLocalApiRosters();
+      assertStorageContext(context);
+
+      const sameNameRoster = existing.find(
+        item => item.name === payload.name
+      );
+
+      let saved;
+
+      if (sameNameRoster) {
+        const confirmed = confirm(
+          `Ростер «${payload.name}» уже существует.\n\n` +
+          'Заменить его содержимое?'
+        );
+
+        if (!confirmed) {
+          showSaveMessage('Сохранение отменено.', 'err');
+          return;
+        }
+
+        assertStorageContext(context);
+
+        // Версия получена из списка, который был показан
+        // перед подтверждением. Устаревшая версия даст конфликт.
+        saved = await updateLocalApiRoster(
+          sameNameRoster.id,
+          sameNameRoster.version,
+          payload
+        );
+      } else {
+        // Если имя занято после получения списка,
+        // сервер вернёт конфликт, а не перезапишет запись.
+        saved = await createLocalApiRoster(payload);
+      }
+
+      // Запрос подтверждён сервером, даже если локальный
+      // контекст успел измениться.
+      announceTestRosterChange();
+
+      if (!storageContextIsCurrent(context)) {
+        showSaveMessage(
+          'Состояние тестовой сессии изменилось. ' +
+          'Проверьте список перед повтором.',
+          'err'
+        );
+        return;
+      }
+
+      lastSavedDocId = saved.id;
+
+      showSaveMessage(
+        `Ростер «${saved.name}» сохранён на локальном сервере.`,
+        'ok'
+      );
+    } else if (context.uid !== null) {
       const existing = await getUserRosters(context.uid);
 
       assertStorageContext(context);
@@ -617,6 +833,124 @@ export async function saveRoster() {
   }
 }
 
+/**
+ * Сохраняет ростер в локальный список этого браузера.
+ *
+ * Ростер с точно таким же именем обновляется с сохранением ID.
+ * Повреждённый или неоднозначный список не перезаписывается.
+ */
+function saveToLocalStorage(payload) {
+  const raw = localStorage.getItem(LS_ROSTERS_KEY);
+
+  let records;
+
+  if (raw === null) {
+    records = [];
+  } else {
+    try {
+      records = JSON.parse(raw);
+    } catch {
+      throw new Error(
+        'Локальный список ростеров повреждён. ' +
+        'Сохранение остановлено; существующие данные не изменены.'
+      );
+    }
+  }
+
+  if (!Array.isArray(records)) {
+    throw new Error(
+      'Локальный список ростеров имеет неподдерживаемый формат. ' +
+      'Сохранение остановлено; существующие данные не изменены.'
+    );
+  }
+
+  const ids = new Set();
+
+  for (const record of records) {
+    if (
+      !record ||
+      typeof record !== 'object' ||
+      Array.isArray(record) ||
+      !['string', 'number'].includes(typeof record.id)
+    ) {
+      throw new Error(
+        'В локальном списке найден ростер с неподдерживаемым ID. ' +
+        'Сохранение остановлено; существующие данные не изменены.'
+      );
+    }
+
+    const id = String(record.id);
+
+    if (ids.has(id)) {
+      throw new Error(
+        'В локальном списке найдены повторяющиеся ID ростеров. ' +
+        'Сохранение остановлено; существующие данные не изменены.'
+      );
+    }
+
+    ids.add(id);
+  }
+
+  const matchingIndexes = [];
+
+  records.forEach((record, index) => {
+    if (record.name === payload.name) {
+      matchingIndexes.push(index);
+    }
+  });
+
+  if (matchingIndexes.length > 1) {
+    throw new Error(
+      'В локальном списке найдено несколько ростеров ' +
+      'с таким именем. Сохранение остановлено; ' +
+      'существующие данные не изменены.'
+    );
+  }
+
+  let id;
+
+  if (matchingIndexes.length === 1) {
+    id = records[matchingIndexes[0]].id;
+  } else {
+    if (typeof globalThis.crypto?.randomUUID !== 'function') {
+      throw new Error(
+        'Не удалось создать ID ростера в этом браузере. ' +
+        'Сохранение остановлено.'
+      );
+    }
+
+    id = globalThis.crypto.randomUUID();
+
+    if (ids.has(id)) {
+      throw new Error(
+        'Не удалось создать уникальный ID ростера. ' +
+        'Повторите сохранение.'
+      );
+    }
+  }
+
+  const savedRecord = {
+    ...payload,
+    id,
+    updatedAt: new Date().toISOString()
+  };
+
+  const nextRecords = [...records];
+
+  if (matchingIndexes.length === 1) {
+    nextRecords[matchingIndexes[0]] = savedRecord;
+  } else {
+    nextRecords.push(savedRecord);
+  }
+
+  // Единственная запись: выполняется только после всех проверок.
+  // Ошибка доступа или нехватка места будет обработана в saveRoster().
+  localStorage.setItem(
+    LS_ROSTERS_KEY,
+    JSON.stringify(nextRecords)
+  );
+}
+
 export function loadLocalRosters() {
   try {
     return JSON.parse(
@@ -675,16 +1009,30 @@ export async function openLoadModal() {
     return element;
   }
 
+  // Один и тот же узел позволяет отличить этот список
+  // от другого содержимого общего модального окна.
+  const listHeading = node('h2', '📂 Загрузить ростер');
+
+  Object.assign(listHeading.style, {
+    color: 'var(--gold)',
+    borderBottom: '2px solid var(--border)',
+    paddingBottom: '8px'
+  });
+
   function heading() {
-    const title = node('h2', '📂 Загрузить ростер');
+    return listHeading;
+  }
 
-    Object.assign(title.style, {
-      color: 'var(--gold)',
-      borderBottom: '2px solid var(--border)',
-      paddingBottom: '8px'
-    });
+  if (context.testMode) {
+    refreshOpenTestRosterList = () => {
+      if (!listViewIsCurrent(view) || !body.contains(listHeading)) {
+        return;
+      }
 
-    return title;
+      // Новый вызов получает новое поколение окна.
+      // Ответ старого запроса больше не сможет заменить список.
+      void openLoadModal();
+    };
   }
 
   const loading = node('p', 'Загрузка…');
@@ -821,6 +1169,11 @@ export async function openLoadModal() {
         metadata.push(`клятвы: ${record.stakesCost} МИ`);
       }
 
+      // Версия видна только на локальном тестовом стенде.
+      if (context.testMode) {
+        metadata.push(`версия: ${record.version}`);
+      }
+
       const date = displayDate(record.updatedAt);
 
       if (date) metadata.push(date);
@@ -922,7 +1275,18 @@ export async function openLoadModal() {
 
           const id = String(record.id);
 
-          if (context.uid !== null) {
+          if (context.testMode) {
+            requestStarted = true;
+
+            await deleteLocalApiRoster(
+              id,
+              record.version
+            );
+
+            announceTestRosterChange();
+
+            if (!listViewIsCurrent(view)) return;
+          } else if (context.uid !== null) {
             requestStarted = true;
 
             // Удаление всегда адресовано исходному UID.
@@ -984,6 +1348,8 @@ export async function openLoadModal() {
           if (listViewIsCurrent(view)) {
             updateActionButtons();
           }
+
+          runPendingTestListRefresh();
         }
       });
 
@@ -997,9 +1363,11 @@ export async function openLoadModal() {
   }
 
   try {
-    const received = context.uid !== null
-      ? await getUserRosters(context.uid)
-      : loadLocalRosters();
+    const received = context.testMode
+      ? await listLocalApiRosters()
+      : context.uid !== null
+        ? await getUserRosters(context.uid)
+        : loadLocalRosters();
 
     // Старый запрос не должен заменить содержимое
     // нового окна или список другого аккаунта.
@@ -1126,7 +1494,21 @@ export function importRosterJson() {
       const text = await file.text();
       const data = JSON.parse(text);
 
-      loadRosterFromPayload(data);
+      // Проверяем и подготавливаем файл до изменения текущего состава.
+      const next = normalizeOfficialRoster(data);
+
+      const confirmed = confirm(
+        `Загрузить ростер «${next.name}» из файла?\n\n` +
+        'Текущий состав в билдере будет заменён. ' +
+        'Несохранённые изменения могут быть потеряны.'
+      );
+
+      if (!confirmed) {
+        showSaveMessage('Импорт отменён. Текущий ростер не изменён.');
+        return;
+      }
+
+      applyNormalizedRoster(next);
 
       showSaveMessage(
         `Ростер «${roster.name}» загружен. ` +
@@ -1166,7 +1548,11 @@ export function importRosterJson() {
  */
 export function loadRosterFromPayload(record) {
   const next = normalizeOfficialRoster(record);
+  applyNormalizedRoster(next);
+}
 
+// Принимает только результат normalizeOfficialRoster().
+function applyNormalizedRoster(next) {
   roster.name = next.name;
   roster.clan = next.clan;
   roster.battleplanId = next.battleplanId;

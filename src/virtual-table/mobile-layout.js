@@ -7,6 +7,13 @@
 // Игровые данные не изменяются.
 
 let initialized = false;
+let showMobileField = null;
+
+// Открывает поле только при активной мобильной раскладке.
+// false: раскладка не готова или сейчас не мобильный режим.
+export function showFieldInMobileLayout() {
+  return showMobileField ? showMobileField() : false;
+}
 
 export function initMobileLayout() {
   if (initialized) return;
@@ -99,6 +106,13 @@ export function initMobileLayout() {
     remember();
     render();
   }
+
+  showMobileField = () => {
+    if (!media.matches) return false;
+
+    activate('field');
+    return true;
+  };
 
   function render() {
     const mobile = media.matches;

@@ -3,7 +3,7 @@
 // Лог боя: ручные заметки игроков.
 // Хранятся в gameState.battleLog, синхронизируются через room-sync.
 
-import { gameState, saveGameState, getPlayerName } from './state.js';
+import { gameState, saveGameState, getPlayerName, battleMode } from './state.js';
 import { pushMyState } from './room-sync.js';
 import { escapeHtml } from '../utils/escape.js';
 
@@ -100,10 +100,18 @@ export function openLogModal() {
   if (!modal || !body) return;
 
   const log = Array.isArray(gameState?.battleLog) ? gameState.battleLog.slice().reverse() : [];
+  const roomLogWarning = battleMode === 'room'
+    ? `<p role="note" style="margin:0 0 16px; padding:10px 12px; border:1px solid #b7791f; border-radius:6px; color:var(--text); font-size:0.85rem;">
+        В онлайн-комнате одновременные записи могут сохраниться некорректно,
+        а удалённые записи — появиться снова. Не используйте лог как
+        единственную копию важных заметок.
+      </p>`
+    : '';
 
   if (log.length === 0) {
     body.innerHTML = `
       <h2 style="color:var(--gold); margin-bottom:12px;">📜 Лог боя</h2>
+      ${roomLogWarning}
       <p style="color:var(--text-muted);">Пока пусто. Используйте кнопку «📝 Заметка» на карточке юнита.</p>
     `;
     modal.classList.remove('hidden');
@@ -124,6 +132,8 @@ export function openLogModal() {
       <h2 style="color:var(--gold); margin:0;">📜 Лог боя</h2>
       <button class="tab-btn danger" id="btn-clear-log-modal" style="padding:6px 12px; font-size:0.85rem;">🧹 Очистить</button>
     </div>
+
+    ${roomLogWarning}
 
     ${roundsSorted.map(roundNum => `
       <div style="margin-bottom:20px;">
@@ -197,7 +207,14 @@ export function getLogAsText() {
     lines.push(`— Раунд ${r} —`);
     byRound[r].forEach(e => {
       const unit = e.unitTitle ? `[${e.unitTitle}] ` : '';
-      lines.push(`${unit}${e.text}`);
+      const author = typeof e.author === 'string' ? e.author.trim() : '';
+      const validTime = typeof e.timestamp === 'string'
+        && e.timestamp.trim() !== ''
+        && !Number.isNaN(Date.parse(e.timestamp));
+      const time = validTime ? formatTime(e.timestamp) : '';
+      const attribution = [author, time].filter(Boolean).join(' • ');
+      const prefix = attribution ? `${attribution} — ` : '';
+      lines.push(`${unit}${prefix}${e.text}`);
     });
     lines.push('');
   });

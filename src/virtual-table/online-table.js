@@ -206,6 +206,12 @@ export function initOnlineTable() {
   const statusFilter = $('vt-unit-status');
   const selectionHint = $('vt-unit-selection-hint');
 
+  // Фильтры существуют только в памяти этой вкладки.
+  const unitListFilters = {
+    a: { query: '', location: 'all', status: 'all' },
+    b: { query: '', location: 'all', status: 'all' }
+  };
+
   function message(text, error = false) {
     $('vt-message').textContent = text;
     $('vt-message').classList.toggle('is-error', error);
@@ -226,7 +232,7 @@ export function initOnlineTable() {
     if (element) {
       element.disabled = true;
       element.title =
-        'В онлайн-режиме ростеры выбираются в дашборде комнаты.';
+        'В онлайн-режиме ростеры выбираются в игровом центре, в комнате.';
     }
   }
 
@@ -276,6 +282,67 @@ export function initOnlineTable() {
       'Дальность и стоимость перемещения проверяются вручную. ' +
       'Модели с 0 ХП остаются на поле. ' +
       'Маршрут — личный черновик без перемещения модели.';
+  }
+
+  const fieldContext = document.createElement('p');
+  fieldContext.className = 'vt-field-help vt-online-field-context';
+
+  if (fieldHelp) {
+    fieldHelp.before(fieldContext);
+  }
+
+  function updateFieldContext(routeEnabled = routeTool?.isEnabled() === true) {
+    if (!roomReady || !positionsReady) {
+      fieldContext.textContent =
+        'Ожидаем подтверждения комнаты и позиций. ' +
+        'Перемещение пока недоступно.';
+      return;
+    }
+
+    if (moveBusy) {
+      fieldContext.textContent =
+        'Сохраняем позицию модели. Дождитесь результата.';
+      return;
+    }
+
+    if (routeEnabled) {
+      fieldContext.textContent =
+        'Маршрут включён: нажатия добавляют точки черновика ' +
+        'и не перемещают модель.';
+      return;
+    }
+
+    if (!selected) {
+      fieldContext.textContent =
+        'Выберите свою модель в списке или на поле.';
+      return;
+    }
+
+    const unit = unitsFor(selected.side)[selected.index];
+
+    if (!unit || typeof unit !== 'object') {
+      fieldContext.textContent =
+        'Выбранная модель недоступна. Выберите модель заново.';
+      return;
+    }
+
+    const label =
+      `${modelNumber(selected.side, selected.index)} · ${modelName(unit)}`;
+
+    if (selected.side !== ownSide) {
+      fieldContext.textContent =
+        `${label} — модель соперника, только просмотр. ` +
+        'Для перемещения выберите свою модель.';
+      return;
+    }
+
+    const position = positionFor(selected.side, selected.index);
+
+    fieldContext.textContent = position
+      ? `${label} · ${LETTERS[position.x]}${position.y + 1}. ` +
+        'Для перемещения выберите пустую клетку.'
+      : `${label} · резерв. ` +
+        'Для размещения выберите пустую клетку.';
   }
 
   // Меняем варианты только в онлайн-режиме.
@@ -490,7 +557,7 @@ export function initOnlineTable() {
     ) {
       message(
         'Перед размещением оба участника должны выбрать ' +
-        'непустые ростеры в дашборде комнаты.',
+        'непустые ростеры в игровом центре, в комнате.',
         true
       );
 
@@ -574,6 +641,7 @@ export function initOnlineTable() {
 
     moveBusy = true;
     routeTool?.refresh();
+    updateFieldContext();
     renderDetails();
 
     message('Сохраняем позицию в комнате…');
@@ -618,6 +686,7 @@ export function initOnlineTable() {
       ) {
         moveBusy = false;
         routeTool?.refresh();
+        updateFieldContext();
         renderDetails();
       }
     }
@@ -627,8 +696,8 @@ export function initOnlineTable() {
      Найти выбранную модель на поле
      ======================================================================== */
 
-  function focusSelectedModel() {
-    if (!selected || !roomReady || !positionsReady) {
+  function focusModel(side, index) {
+    if (!roomReady || !positionsReady) {
       message(
         'Дождитесь подтверждения комнаты и позиций сервером.',
         true
@@ -637,13 +706,10 @@ export function initOnlineTable() {
       return;
     }
 
-    const position = positionFor(
-      selected.side,
-      selected.index
-    );
+    const position = positionFor(side, index);
 
     if (!position) {
-      message('Выбранная модель находится в резерве.');
+      message('Модель находится в резерве или её позиция изменилась.');
       return;
     }
 
@@ -692,10 +758,19 @@ export function initOnlineTable() {
     }
 
     message(
-      `${modelNumber(selected.side, selected.index)} · ` +
+      `${modelNumber(side, index)} · ` +
       `${LETTERS[position.x]}${position.y + 1}. ` +
       'Позиция модели не изменена.'
     );
+  }
+
+  function focusSelectedModel() {
+    if (!selected) {
+      message('Сначала выберите модель.', true);
+      return;
+    }
+
+    focusModel(selected.side, selected.index);
   }
 
   /* ========================================================================
@@ -957,7 +1032,7 @@ export function initOnlineTable() {
         'менять их может только владелец модели после фиксации составов. ' +
         'Перемещение и возврат в резерв не снимают эти отметки. ' +
         'Нулевое ХП не удаляет модель. ' +
-        'ХП этого поля хранится отдельно от старого дашборда. ' +
+        'ХП этого поля хранится отдельно от игрового центра. ' +
         'Следующий раунд и общий сброс снимают активации обеих сторон. ' +
         'Усталость сохраняется. Уменьшение номера раунда ' +
         'не восстанавливает предыдущие действия. ' +
@@ -992,6 +1067,13 @@ export function initOnlineTable() {
   function renderList() {
     const side = currentSide();
     const units = unitsFor(side);
+    const filters = unitListFilters[side];
+
+    if (searchInput.value !== filters.query) {
+      searchInput.value = filters.query;
+    }
+    locationFilter.value = filters.location;
+    statusFilter.value = filters.status;
 
     const query = searchInput.value
       .normalize('NFKC')
@@ -1002,6 +1084,21 @@ export function initOnlineTable() {
     const location = locationFilter.value;
     const statusValue = statusFilter.value;
     const previousScroll = list.scrollTop;
+    const focused = document.activeElement;
+    const focusedControl =
+      focused instanceof Element && list.contains(focused)
+        ? focused.closest('[data-unit], [data-locate-unit]')
+        : null;
+
+    const focusedKind = focusedControl?.hasAttribute('data-locate-unit')
+      ? 'locate'
+      : 'select';
+
+    const focusedId = focusedControl
+      ? focusedKind === 'locate'
+        ? focusedControl.dataset.locateUnit
+        : focusedControl.dataset.unit
+      : null;
 
     list.replaceChildren();
 
@@ -1202,7 +1299,36 @@ export function initOnlineTable() {
           ? 'board'
           : 'reserve';
 
-      groups[group].push(button);
+      const row = node('div', '', 'vt-unit-list-row');
+      const locateActions = node('div', '', 'vt-unit-locate-actions');
+      const locateButton = node(
+        'button',
+        positionsReady && !position ? 'Модель в резерве' : 'На поле',
+        'builder-action-btn vt-unit-locate'
+      );
+
+      locateButton.type = 'button';
+      locateButton.dataset.locateUnit = onlineUnitId(side, index);
+      locateButton.disabled = !roomReady || !positionsReady || !position;
+      locateButton.title =
+        !roomReady || !positionsReady
+          ? 'Дождитесь подтверждения комнаты и позиций сервером.'
+          : !position
+            ? 'Модель находится в резерве.'
+            : 'Показать модель на поле, не меняя выбор.';
+
+      locateButton.setAttribute(
+        'aria-label',
+        `${number} ${modelName(unit)}: ${locateButton.title}`
+      );
+
+      locateButton.addEventListener('click', () => {
+        focusModel(side, index);
+      });
+
+      locateActions.append(locateButton);
+      row.append(button, locateActions);
+      groups[group].push(row);
 
       visible.add(index);
       count += 1;
@@ -1267,6 +1393,27 @@ export function initOnlineTable() {
     }
 
     list.scrollTop = previousScroll;
+
+    if (focusedId) {
+      const selector = focusedKind === 'locate'
+        ? '[data-locate-unit]'
+        : '[data-unit]';
+
+      const replacement = [...list.querySelectorAll(selector)]
+        .find(control =>
+          (
+            focusedKind === 'locate'
+              ? control.dataset.locateUnit
+              : control.dataset.unit
+          ) === focusedId
+        );
+
+      if (replacement && !replacement.disabled) {
+        replacement.focus({ preventScroll: true });
+      } else {
+        searchInput.focus({ preventScroll: true });
+      }
+    }
 
     $('vt-unit-count').textContent =
       `Показано ${count} из ${units.length}` +
@@ -1939,7 +2086,7 @@ export function initOnlineTable() {
     $('vt-army-meta').textContent = roster
       ? `${String(roster.clan || 'Клан не указан')} · ` +
         `${unitsFor(side).length} моделей`
-      : 'Выберите ростер в дашборде комнаты.';
+      : 'Выберите ростер в игровом центре, в комнате.';
 
     let total = 0;
     let placed = 0;
@@ -1981,6 +2128,7 @@ export function initOnlineTable() {
     renderList();
     renderDetails();
     renderBoard();
+    updateFieldContext();
     renderTerrainStatus();
     renderRoomSummary();
   }
@@ -2088,14 +2236,27 @@ export function initOnlineTable() {
 
   // Фильтры обновляют только список.
   // Выбранная карточка, черновик заметки и поле не пересоздаются.
-  searchInput.addEventListener('input', renderList);
-  locationFilter.addEventListener('change', renderList);
-  statusFilter.addEventListener('change', renderList);
+  searchInput.addEventListener('input', () => {
+    unitListFilters[currentSide()].query = searchInput.value;
+    renderList();
+  });
+
+  locationFilter.addEventListener('change', () => {
+    unitListFilters[currentSide()].location = locationFilter.value;
+    renderList();
+  });
+
+  statusFilter.addEventListener('change', () => {
+    unitListFilters[currentSide()].status = statusFilter.value;
+    renderList();
+  });
 
   $('vt-unit-filter-reset').addEventListener('click', () => {
-    searchInput.value = '';
-    locationFilter.value = 'all';
-    statusFilter.value = 'all';
+    unitListFilters[currentSide()] = {
+      query: '',
+      location: 'all',
+      status: 'all'
+    };
     renderList();
   });
 
@@ -2112,6 +2273,10 @@ export function initOnlineTable() {
 
   routeTool = createOnlineRoute({
     board,
+
+    onModeChange(enabled) {
+      updateFieldContext(enabled);
+    },
 
     toolbar: document.querySelector(
       '.vt-field-panel .vt-field-toolbar'

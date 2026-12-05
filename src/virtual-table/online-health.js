@@ -125,8 +125,15 @@ export function appendOnlineHealth(
   status.setAttribute('role', 'status');
   status.setAttribute('aria-live', 'polite');
 
+  const dashboardHint = node(
+    'p',
+    'ХП стола и игрового центра учитывается отдельно. ' +
+    'При использовании обоих экранов проверяйте значения на каждом.',
+    'vt-muted vt-online-health-dashboard-hint'
+  );
+
   row.append(title, minus, value, plus);
-  section.append(row, status);
+  section.append(row, dashboardHint, status);
   container.append(section);
 
   const uid = auth.currentUser?.uid;

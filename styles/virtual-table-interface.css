@@ -1443,3 +1443,26 @@ body.vt-interface {
   color: #aaa0b1;
   font-size: 0.7rem;
 }
+
+/* Кнопка поиска модели в списке: локальный и онлайн-стол. */
+#vt-unit-list .vt-unit-list-row {
+  margin-bottom: 8px;
+}
+
+#vt-unit-list .vt-unit-list-row > .vt-unit {
+  box-sizing: border-box;
+  width: 100%;
+  margin-bottom: 0;
+}
+
+#vt-unit-list .vt-unit-locate-actions {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 4px;
+}
+
+#vt-unit-list .vt-unit-locate {
+  min-height: 32px;
+  padding: 5px 10px;
+  font-size: 12px;
+}

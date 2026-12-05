@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Игровой стол — Дашборд армии</title>
+  <title>Игровой центр — Мультиверс Тактикс</title>
   <link rel="stylesheet" href="styles/main.css">
   <link rel="stylesheet" href="styles/cards.css">
   <link rel="stylesheet" href="styles/builder.css">
@@ -14,7 +14,7 @@
   <!-- СТАРТОВЫЙ ЭКРАН -->
   <div id="setup-screen">
     <div class="setup-card">
-      <h2 style="color: var(--gold); margin-bottom: 12px;">⚔️ Игровой Стол</h2>
+      <h2 style="color: var(--gold); margin-bottom: 12px;">⚔️ Игровой центр</h2>
       <p style="color: var(--text-muted); margin-bottom: 20px; font-size: 0.9rem;">
         Введите ваше имя или название игрока для сохранения прогресса боя:
       </p>
@@ -31,7 +31,7 @@
         style="margin-bottom: 16px; text-align: center; font-size: 1.1rem;">
 
       <button class="builder-action-btn primary large" style="width: 100%;" onclick="startBattleSession()">
-        Войти на поле боя
+        Войти в игровой центр
       </button>
 
       <p style="color: var(--text-muted); font-size: 0.8rem; margin-top: 16px;">
@@ -51,17 +51,33 @@
         <p id="dash-player-info" style="color: var(--accent); font-weight: 600; margin-top: 2px;"></p>
         <p id="dash-roster-clan" style="color: var(--text-muted); font-size: 0.9rem;"></p>
         <p id="dash-auth-status" style="color: var(--text-muted); font-size: 0.8rem; margin-top: 2px;"></p>
+        <p id="dash-room-sync-error" role="alert" hidden style="color: #ff8a80; font-size: 0.85rem; margin-top: 6px;"></p>
       </div>
       <div class="dash-header-actions">
-        <button class="builder-action-btn" id="btn-rooms" style="background: rgba(162,155,254,0.15); border-color: #a29bfe; color: #a29bfe;">👥 Комнаты</button>
-        <button class="builder-action-btn" id="btn-my-stakes" style="background: rgba(209,179,132,0.18); border-color: var(--gold); color: var(--gold);">📌 Мои клятвы</button>
-        <button class="builder-action-btn" id="btn-battle-log" style="background: rgba(162,155,254,0.15); border-color: #a29bfe; color: #a29bfe;">📜 Лог боя</button>
-        <button class="builder-action-btn" id="btn-phase-helper" style="background: rgba(108,92,231,0.15); border-color: var(--accent);">⚙️ Фаза раунда</button>
-        <button class="builder-action-btn" id="btn-reset-battle" style="background: rgba(255,71,87,0.15); border-color:#ff4757; color:#ff4757;">🔄 Сбросить бой</button>
-        <button class="builder-action-btn primary" id="btn-finish-match" style="background:#2ed573; border-color:#2ed573; color:#0b0b0f; font-weight:800;">🏁 Завершить матч</button>
-        <button class="builder-action-btn" id="btn-tutorial" style="background: rgba(255,165,2,0.15); border-color: #ffa502; color: #ffa502;">❓ Как играть</button>
-        <button class="builder-action-btn" data-action="open-bug-report" style="background: rgba(255,165,2,0.15); border-color: #ffa502; color: #ffa502;">🐞 Баг</button>
-        <button class="builder-action-btn" onclick="window.close()">Закрыть стол</button>
+        <section class="dash-action-group" aria-label="Партия">
+          <p class="dash-action-group-title">Партия</p>
+          <div class="dash-action-group-buttons">
+            <button class="builder-action-btn" id="btn-rooms" style="background: rgba(162,155,254,0.15); border-color: #a29bfe; color: #a29bfe;">👥 Комнаты</button>
+            <button class="builder-action-btn" id="btn-my-stakes" style="background: rgba(209,179,132,0.18); border-color: var(--gold); color: var(--gold);">📌 Мои клятвы</button>
+            <button class="builder-action-btn" id="btn-battle-log" style="background: rgba(162,155,254,0.15); border-color: #a29bfe; color: #a29bfe;">📜 Лог боя</button>
+            <button class="builder-action-btn" id="btn-phase-helper" style="background: rgba(108,92,231,0.15); border-color: var(--accent);">⚙️ Фаза раунда</button>
+          </div>
+        </section>
+        <section class="dash-action-group" aria-label="Завершение">
+          <p class="dash-action-group-title">Завершение</p>
+          <div class="dash-action-group-buttons">
+            <button class="builder-action-btn" id="btn-reset-battle" style="background: rgba(255,71,87,0.15); border-color:#ff4757; color:#ff4757;">🔄 Сбросить бой</button>
+            <button class="builder-action-btn primary" id="btn-finish-match" style="background:#2ed573; border-color:#2ed573; color:#0b0b0f; font-weight:800;">🏁 Завершить матч</button>
+          </div>
+        </section>
+        <section class="dash-action-group" aria-label="Справка и навигация">
+          <p class="dash-action-group-title">Справка и навигация</p>
+          <div class="dash-action-group-buttons">
+            <button class="builder-action-btn" id="btn-tutorial" style="background: rgba(255,165,2,0.15); border-color: #ffa502; color: #ffa502;">❓ Как играть</button>
+            <button class="builder-action-btn" data-action="open-bug-report" style="background: rgba(255,165,2,0.15); border-color: #ffa502; color: #ffa502;">🐞 Баг</button>
+            <button class="builder-action-btn" onclick="window.close()">Закрыть вкладку</button>
+          </div>
+        </section>
       </div>
     </div>
 

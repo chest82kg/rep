@@ -37,6 +37,10 @@ import {
   buildTerrainLayers
 } from './terrain-layers.js';
 
+import {
+  onlineTerrainShapeCells
+} from './online-terrain-shape.js';
+
 const SIZE = 14;
 
 const SHAPES = new Set([
@@ -122,30 +126,12 @@ export function decodeOnlineTerrainTile(snapshot) {
     );
   }
 
-  let cells = [];
-
-  for (let y = 0; y < data.depth; y += 1) {
-    for (let x = 0; x < data.width; x += 1) {
-      if (
-        data.shape === 'corner' &&
-        x !== 0 &&
-        y !== data.depth - 1
-      ) {
-        continue;
-      }
-
-      cells.push({ x, y });
-    }
-  }
-
-  for (let turn = 0; turn < data.rotation; turn += 1) {
-    const maxY = Math.max(...cells.map(cell => cell.y));
-
-    cells = cells.map(cell => ({
-      x: maxY - cell.y,
-      y: cell.x
-    }));
-  }
+    const cells = onlineTerrainShapeCells(
+    data.shape,
+    data.width,
+    data.depth,
+    data.rotation
+  );
 
   const tile = {
     id: snapshot.id,

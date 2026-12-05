@@ -70,15 +70,20 @@ function eventPoint(event) {
 
   if (!target) return null;
 
+  const objective = target.closest('.vt-iso-objective');
   const label = target.closest('.vt-iso-model-label');
   const cell = target.closest('[data-iso-x][data-iso-y]');
 
   const x = Number(
-    label ? label.dataset.modelX : cell?.dataset.isoX
+    objective
+      ? objective.dataset.pointX
+      : label ? label.dataset.modelX : cell?.dataset.isoX
   );
 
   const y = Number(
-    label ? label.dataset.modelY : cell?.dataset.isoY
+    objective
+      ? objective.dataset.pointY
+      : label ? label.dataset.modelY : cell?.dataset.isoY
   );
 
   if (
@@ -419,7 +424,11 @@ function initialize(scene, toolbar) {
 
     const point = eventPoint(event);
 
-    if (!point) return;
+    if (!point) {
+      lastPoint = null;
+      clearPreview();
+      return;
+    }
 
     if (
       lastPoint?.x === point.x &&

@@ -32,6 +32,20 @@ async function startTable() {
   const params = new URLSearchParams(window.location.search);
 
   if (params.has('room')) {
+    // Страница общая для двух режимов: до загрузки онлайн-модуля
+    // не оставляем локальные подсказки при возможной ошибке запуска.
+    const headerText = document.querySelector('.vt-header > div > p');
+    const notice = document.querySelector('.vt-notice');
+
+    if (headerText) {
+      headerText.textContent = 'Запуск онлайн-стола…';
+    }
+
+    if (notice) {
+      notice.textContent =
+        'Подключаем онлайн-стол. Локальная партия не открывается.';
+    }
+
     try {
       const module = await import('./online-table.js');
 
@@ -45,6 +59,7 @@ async function startTable() {
       showStartupError(
         'Не удалось запустить онлайн-стол. ' +
         'Локальная партия не открыта вместо него. ' +
+        'Не используйте элементы этой страницы: запуск мог выполниться частично. ' +
         'Обновите страницу или откройте стол без параметра room.'
       );
     }

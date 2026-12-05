@@ -136,7 +136,7 @@ export function createOnlineDicePanel(parent, roomId) {
     if (!Array.isArray(units) || units.length === 0) {
       const option = document.createElement('option');
       option.value = '';
-      option.textContent = 'Выберите свой ростер в дашборде';
+      option.textContent = 'Выберите свой ростер в игровом центре';
       select.append(option);
 
       updateButton();

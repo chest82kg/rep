@@ -355,7 +355,7 @@ export function initGameShell() {
   // Успешный поиск модели освобождает обзор карты.
   // Используем штатное закрытие: классы, aria-expanded
   // и возврат фокуса обновляются одним механизмом.
-  document.addEventListener('vt:unit-located', () => {
+  function revealLocatedField() {
     if (!desktop.matches) return;
 
     closeMenus();
@@ -363,7 +363,10 @@ export function initGameShell() {
     if (openedPanel) {
       closePanel(true);
     }
-  });
+  }
+
+  document.addEventListener('vt:unit-located', revealLocatedField);
+  document.addEventListener('vt:objective-locate-start', revealLocatedField);
 
   // Срабатывает после остальных слушателей инструмента.
   document.addEventListener('vt:terrain-mode', () => {

@@ -8,7 +8,7 @@ const SUPPORT_EMAIL = 'satisgulag@gmail.com';
 const PAGES = [
   { value: 'knowledge-base', label: '📖 База знаний' },
   { value: 'builder', label: '🛠️ Конструктор ростера' },
-  { value: 'play', label: '⚔️ Игровой стол' },
+  { value: 'play', label: '⚔️ Игровой центр' },
   { value: 'account', label: '👤 Личный кабинет' },
   { value: 'workshop', label: '🧪 Мастерская' },
   { value: 'other', label: '❓ Другое' }

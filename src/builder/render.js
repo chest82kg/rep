@@ -616,6 +616,11 @@ export function renderBuilderUI(container) {
               🎮 В бой
             </button>
           </div>
+
+          <p style="color:var(--text-muted); font-size:0.9rem; margin-top:12px;">
+            «В бой» передаёт текущий ростер в игровой центр этого браузера.
+            Чтобы сохранить ростер в списке, используйте «Сохранить ростер».
+          </p>
         `
       })}
 

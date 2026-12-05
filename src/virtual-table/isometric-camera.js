@@ -13,6 +13,8 @@
 //
 // bounds() обновляет размеры сцены без сброса камеры.
 
+import { panCamera } from './isometric-camera-pan.mjs';
+
 const MIN_ZOOM = 1;
 const MAX_ZOOM = 4;
 
@@ -76,6 +78,34 @@ export function initIsometricCamera({ scene, toolbar }) {
 
   toolbar.append(controls);
 
+  const panControls = document.createElement('div');
+  panControls.setAttribute('role', 'group');
+  panControls.setAttribute('aria-label', 'Перемещение обзора изометрической карты');
+  panControls.style.cssText =
+    'display:flex;flex-wrap:wrap;align-items:center;' +
+    'justify-content:center;gap:6px;padding:8px;';
+
+  panControls.innerHTML = `
+    <span>Обзор:</span>
+    <button type="button" class="builder-action-btn"
+      data-iso-pan="left" aria-label="Показать область слева">←</button>
+    <button type="button" class="builder-action-btn"
+      data-iso-pan="up" aria-label="Показать область сверху">↑</button>
+    <button type="button" class="builder-action-btn"
+      data-iso-pan="down" aria-label="Показать область снизу">↓</button>
+    <button type="button" class="builder-action-btn"
+      data-iso-pan="right" aria-label="Показать область справа">→</button>
+  `;
+
+  const panButtons = [...panControls.querySelectorAll('[data-iso-pan]')];
+
+  for (const button of panButtons) {
+    button.style.minWidth = '44px';
+    button.style.minHeight = '44px';
+  }
+
+  scene.after(panControls);
+
   const output = controls.querySelector('output');
   const minus = controls.querySelector('[data-iso-camera="out"]');
   const plus = controls.querySelector('[data-iso-camera="in"]');
@@ -132,7 +162,35 @@ export function initIsometricCamera({ scene, toolbar }) {
 
     minus.disabled = zoom <= MIN_ZOOM;
     plus.disabled = zoom >= MAX_ZOOM;
+
+    for (const button of panButtons) {
+      const next = panCamera({
+        base,
+        zoom,
+        center,
+        direction: button.dataset.isoPan
+      });
+
+      button.disabled = next.x === center.x && next.y === center.y;
+    }
   }
+
+  panControls.addEventListener('click', event => {
+    const button = event.target instanceof Element
+      ? event.target.closest('[data-iso-pan]')
+      : null;
+
+    if (!button || button.disabled || !panControls.contains(button)) return;
+
+    finishDrag();
+    center = panCamera({
+      base,
+      zoom,
+      center,
+      direction: button.dataset.isoPan
+    });
+    apply();
+  });
 
   function scenePoint(clientX, clientY) {
     const matrix = scene.getScreenCTM();

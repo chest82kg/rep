@@ -22,6 +22,7 @@ export function initNoteDrafts() {
   const drafts = new Map();
 
   let storageAvailable = true;
+  let storageReadFailed = false;
 
   try {
     const raw = sessionStorage.getItem(STORAGE_KEY);
@@ -47,10 +48,15 @@ export function initNoteDrafts() {
       }
     }
   } catch (error) {
+    storageAvailable = false;
+    storageReadFailed = true;
     console.warn('Не удалось прочитать черновики заметок:', error);
   }
 
   function persistDrafts() {
+    // Не перезаписываем данные, которые не удалось прочитать.
+    if (storageReadFailed) return;
+
     try {
       sessionStorage.setItem(
         STORAGE_KEY,

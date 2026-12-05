@@ -27,6 +27,7 @@ import {
 } from './state.js';
 
 import { renderDashboard } from './render.js';
+import { createRoomSyncWarning } from './room-sync-warning.mjs';
 
 let unsubscribe = null;
 let isApplyingRemote = false;
@@ -36,6 +37,27 @@ let syncSession = 0;
 let activeContext = null;
 let initialSnapshotReceived = false;
 let localChangeBeforeInitialSnapshot = false;
+
+const roomSyncWarning = createRoomSyncWarning();
+
+function renderRoomSyncWarning() {
+  const element = document.getElementById('dash-room-sync-error');
+  if (!element) return;
+
+  const text = roomSyncWarning.text();
+  element.textContent = text;
+  element.hidden = !text;
+}
+
+export function showRoomSyncError(type) {
+  roomSyncWarning.add(type);
+  renderRoomSyncWarning();
+}
+
+function clearRoomSyncError() {
+  roomSyncWarning.clear();
+  renderRoomSyncWarning();
+}
 
 const VALID_STANCES = new Set([
   'neutral',
@@ -181,11 +203,14 @@ export function startRoomSync(roomId, role) {
       }
 
       console.error('room-sync onSnapshot error:', error);
+      showRoomSyncError('receive');
     }
   );
 }
 
-export function stopRoomSync() {
+export function stopRoomSync({ preserveError = false } = {}) {
+  if (!preserveError) clearRoomSyncError();
+
   // Инвалидируем callback раньше unsubscribe:
   // callback, уже находящийся в очереди, ничего не сделает.
   syncSession += 1;
@@ -499,6 +524,7 @@ async function doPush(context) {
   } catch (error) {
     if (isCurrentContext(context)) {
       console.error('pushMyState error:', error);
+      showRoomSyncError('send');
     }
   }
 }

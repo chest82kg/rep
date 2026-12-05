@@ -1222,11 +1222,26 @@ export function focusIsometricUnit(unitId) {
 
   if (!unit?.position) return false;
 
-  const cell = findCell(
-    unit.position.x,
-    unit.position.y
-  );
+  return focusIsometricCell(unit.position.x, unit.position.y);
+}
 
+// Поиск клетки по координатам — только действие представления.
+// Не выбирает модель, не нажимает клетку и не меняет партию.
+export function focusIsometricCell(x, y) {
+  if (
+    !initialized ||
+    !isoEnabled ||
+    !context ||
+    !camera ||
+    !Number.isInteger(x) ||
+    !Number.isInteger(y) ||
+    x < 0 || x >= SIZE ||
+    y < 0 || y >= SIZE
+  ) {
+    return false;
+  }
+
+  const cell = findCell(x, y);
   const surface = cell?.querySelector('.vt-iso-surface');
 
   if (!cell || !surface) return false;

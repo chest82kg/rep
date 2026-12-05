@@ -203,7 +203,7 @@ export function validMissionBackup(data) {
   );
 }
 
-export function initObjectives() {
+export function initObjectives({ locatePoint } = {}) {
   if (initialized) return;
 
   const detailsPanel = document.querySelector(
@@ -1059,6 +1059,36 @@ export function initObjectives() {
         borderRadius: '6px'
       });
 
+      const locate = document.createElement('button');
+
+      locate.type = 'button';
+      locate.className = 'builder-action-btn';
+      locate.textContent = 'На поле';
+      locate.setAttribute(
+        'aria-label',
+        `Показать КТ${index + 1}: ${point.title} на поле`
+      );
+      locate.style.marginTop = '9px';
+      locate.disabled = typeof locatePoint !== 'function';
+
+      locate.addEventListener('click', () => {
+        // Берём актуальную точку, а не координаты старой кнопки.
+        const actual = data.objectives.find(
+          item => item.id === point.id
+        );
+
+        if (!actual) {
+          message('Контрольная точка больше не найдена.', true);
+          return;
+        }
+
+        locatePoint({
+          x: actual.x,
+          y: actual.y,
+          title: actual.title
+        });
+      });
+
       const remove = document.createElement('button');
 
       remove.type = 'button';
@@ -1069,7 +1099,7 @@ export function initObjectives() {
       remove.style.marginTop = '9px';
 
       label.append(select);
-      item.append(heading, label, remove);
+      item.append(heading, label, locate, remove);
       list.append(item);
     });
   }
