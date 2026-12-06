@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <title>Тест VK ID — Мультиверс Тактикс</title>
+  <style>
+    :root { color-scheme: dark; font-family: system-ui, sans-serif; }
+    body { margin: 0; background: #14111d; color: #f2eef8; }
+    main {
+      max-width: 34rem; margin: 3rem auto; padding: 1.5rem;
+      background: #211a2d; border: 1px solid #55436b; border-radius: 12px;
+    }
+    h1 { color: #e8c77d; font-size: 1.5rem; }
+    p { line-height: 1.5; }
+    #vk-button { margin: 1.5rem 0; }
+    #status { padding: 1rem; background: #30243f; border-radius: 8px; }
+    @media (max-width: 600px) {
+      main { margin: 1rem; padding: 1rem; }
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>Тест VK ID</h1>
+    <p>Проверка кнопки авторизации. Эта страница не входит в аккаунт игры и не связывает аккаунты.</p>
+    <div id="vk-button"></div>
+    <p id="status" role="status" aria-live="polite">Загрузка кнопки VK ID…</p>
+  </main>
+
+  <script src="https://unpkg.com/@vkid/sdk@<3.0.0/dist-sdk/umd/index.js"></script>
+  <script>
+    (function () {
+      const status = document.getElementById('status');
+      const container = document.getElementById('vk-button');
+
+      function setStatus(message) {
+        status.textContent = message;
+      }
+
+      if (!window.VKIDSDK) {
+        setStatus('Не удалось загрузить SDK VK ID. Проверьте соединение и настройки блокировки в браузере.');
+        return;
+      }
+
+      try {
+        const VKID = window.VKIDSDK;
+
+        VKID.Config.init({
+          app: 54946260,
+          redirectUrl: 'https://chest82kg.github.io/rep/vk-test-callback.html',
+          responseMode: VKID.ConfigResponseMode.Callback,
+          source: VKID.ConfigSource.LOWCODE,
+          scope: ''
+        });
+
+        const oneTap = new VKID.OneTap();
+
+        oneTap
+          .render({
+            container: container,
+            showAlternativeLogin: false
+          })
+          .on(VKID.WidgetEvents.ERROR, function () {
+            setStatus('VK ID сообщил об ошибке. Проверка не завершена.');
+          })
+          .on(VKID.OneTapInternalEvents.LOGIN_SUCCESS, function () {
+            setStatus('Получено событие успешной авторизации VK. Обмен токенов и вход в игру не выполнялись.');
+          });
+
+        setStatus('Кнопка загружена. Можно начать проверку VK ID.');
+      } catch (_) {
+        setStatus('Не удалось подготовить кнопку VK ID. Проверка не началась.');
+      }
+    })();
+  </script>
+</body>
+</html>
