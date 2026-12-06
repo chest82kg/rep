@@ -47,7 +47,15 @@
       try {
         const VKID = window.VKIDSDK;
 
+        const bytes = new Uint8Array(32);
+        window.crypto.getRandomValues(bytes);
+        const expectedState = Array.from(bytes, function (byte) {
+          return byte.toString(16).padStart(2, '0');
+        }).join('');
+        let exchangeStarted = false;
+
         VKID.Config.init({
+          state: expectedState,
           app: 54946260,
           redirectUrl: 'https://chest82kg.github.io/rep/vk-test-callback.html',
           responseMode: VKID.ConfigResponseMode.Callback,
@@ -65,8 +73,34 @@
           .on(VKID.WidgetEvents.ERROR, function () {
             setStatus('VK ID сообщил об ошибке. Проверка не завершена.');
           })
-          .on(VKID.OneTapInternalEvents.LOGIN_SUCCESS, function () {
-            setStatus('Получено событие успешной авторизации VK. Обмен токенов и вход в игру не выполнялись.');
+          .on(VKID.OneTapInternalEvents.LOGIN_SUCCESS, function (payload) {
+            if (exchangeStarted) return;
+            exchangeStarted = true;
+
+            if (!payload || payload.state !== expectedState) {
+              setStatus('Не удалось подтвердить state. Обмен не выполнялся.');
+              return;
+            }
+
+            if (typeof payload.code !== 'string' || !payload.code ||
+                typeof payload.device_id !== 'string' || !payload.device_id) {
+              setStatus('В ответе VK отсутствуют необходимые данные. Обмен не выполнялся.');
+              return;
+            }
+
+            setStatus('Проверка state пройдена. Выполняется обмен кода…');
+
+            try {
+              VKID.Auth.exchangeCode(payload.code, payload.device_id)
+                .then(function () {
+                  setStatus('Вызов обмена завершился без ошибки. Ответ не проверялся; вход в игру не выполнялся.');
+                })
+                .catch(function () {
+                  setStatus('Обмен кода не удался. Вход в игру не выполнялся.');
+                });
+            } catch (_) {
+              setStatus('Не удалось запустить обмен кода. Вход в игру не выполнялся.');
+            }
           });
 
         setStatus('Кнопка загружена. Можно начать проверку VK ID.');
